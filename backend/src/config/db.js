@@ -1,4 +1,5 @@
 const fs = require('fs');
+const tls = require('tls');
 const mysql = require('mysql2/promise');
 
 function createSslConfig() {
@@ -21,8 +22,12 @@ function createPool() {
     throw new Error('Aiven MySQL connections require DB_SSL_CA_PATH');
   }
   const connectTimeout = Number(process.env.DB_CONNECT_TIMEOUT_MS || 10000);
+  const poolLimit = Number(process.env.DB_POOL_LIMIT || 10);
   if (!Number.isInteger(connectTimeout) || connectTimeout < 1) {
     throw new Error('DB_CONNECT_TIMEOUT_MS must be a positive integer');
+  }
+  if (!Number.isInteger(poolLimit) || poolLimit < 1 || poolLimit > 20) {
+    throw new Error('DB_POOL_LIMIT must be an integer from 1 to 20');
   }
   return mysql.createPool({
     host,
@@ -32,10 +37,38 @@ function createPool() {
     database: process.env.DB_NAME || process.env.MYSQL_DATABASE || 'defaultdb',
     ssl: createSslConfig(),
     connectTimeout,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10_000,
     waitForConnections: true,
-    connectionLimit: 10,
+    connectionLimit: poolLimit,
     queueLimit: 0,
   });
 }
 
-module.exports = { createPool, createSslConfig };
+function getTlsDiagnostics() {
+  const caPath = process.env.DB_SSL_CA_PATH;
+  const diagnostics = {
+    sslEnabled: process.env.DB_SSL === 'true',
+    caPathConfigured: Boolean(caPath),
+    caFilePresent: false,
+    caFileReadable: false,
+    caPemParseable: false,
+    rejectUnauthorized: true,
+  };
+  if (!caPath) return diagnostics;
+
+  try {
+    const stats = fs.statSync(caPath);
+    diagnostics.caFilePresent = stats.isFile();
+    fs.accessSync(caPath, fs.constants.R_OK);
+    diagnostics.caFileReadable = true;
+    const ca = fs.readFileSync(caPath);
+    tls.createSecureContext({ ca });
+    diagnostics.caPemParseable = true;
+  } catch (_error) {
+    // Health diagnostics intentionally distinguish file/PEM failures by booleans.
+  }
+  return diagnostics;
+}
+
+module.exports = { createPool, createSslConfig, getTlsDiagnostics };

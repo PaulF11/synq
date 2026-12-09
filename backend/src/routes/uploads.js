@@ -1,17 +1,18 @@
 const express = require('express');
 const multer = require('multer');
-const fs = require('node:fs/promises');
 const path = require('path');
 const crypto = require('crypto');
 const fsSync = require('node:fs');
 const { z } = require('zod');
 const { requireAuth } = require('../middleware/auth');
+const { createMaterialStorage } = require('../services/material-storage');
 
 const router = express.Router();
 router.use(requireAuth);
 
 const uploadsDirectory = path.resolve(__dirname, '../../uploads');
 fsSync.mkdirSync(uploadsDirectory, { recursive: true });
+const materialStorage = createMaterialStorage({ uploadsDirectory, directory: uploadsDirectory });
 const supportedMimeTypes = new Map([
   ['.pdf', 'application/pdf'],
   ['.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
@@ -20,15 +21,8 @@ const supportedMimeTypes = new Map([
   ['.jpg', 'image/jpeg'],
   ['.jpeg', 'image/jpeg'],
 ]);
-const storage = multer.diskStorage({
-  destination: uploadsDirectory,
-  filename: (_req, file, callback) => {
-    callback(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`);
-  },
-});
-
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024 },
   fileFilter: (_req, file, callback) => {
     const extension = path.extname(file.originalname).toLowerCase();
@@ -196,18 +190,24 @@ router.get('/:id/download', async (req, res, next) => {
     if (path.basename(filename) !== filename) {
       return res.status(500).json({ error: 'Stored material path is invalid' });
     }
-    return res.download(path.join(uploadsDirectory, filename), rows[0].title, (error) => {
-      if (!error) return;
-      if (res.headersSent) return next(error);
-      if (error.code === 'ENOENT') return res.status(404).json({ error: 'Material file not found' });
-      return next(error);
-    });
+    try {
+      const fileBuffer = await materialStorage.get(filename);
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${path.basename(filename)}"`);
+      return res.send(fileBuffer);
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.name === 'NoSuchKey') {
+        return res.status(404).json({ error: 'Material file not found' });
+      }
+      throw error;
+    }
   } catch (error) {
     return next(error);
   }
 });
 
 router.post('/', upload.single('file'), async (req, res, next) => {
+  let storedFilename = null;
   try {
     if (!req.file) return res.status(400).json({ error: 'A supported file is required' });
     const input = z.object({
@@ -216,28 +216,29 @@ router.post('/', upload.single('file'), async (req, res, next) => {
       subject: z.string().trim().min(2).max(120),
     }).parse(req.body);
     const id = crypto.randomUUID();
+    const filename = `${crypto.randomUUID()}${path.extname(req.file.originalname).toLowerCase()}`;
+    storedFilename = filename;
+    await materialStorage.put(filename, req.file.buffer);
     await req.app.locals.pool.execute(
       `INSERT INTO synq_study_materials (id, uploader_id, title, description, subject, file_path, file_size)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [id, req.student.id, input.title, input.description || null, input.subject, req.file.filename, req.file.size],
+      [id, req.student.id, input.title, input.description || null, input.subject, filename, req.file.size],
     );
     res.status(201).json({
       id,
       title: input.title,
       description: input.description || null,
       subject: input.subject,
-      fileName: req.file.filename,
+      fileName: filename,
       fileSize: req.file.size,
     });
 
   } catch (error) {
-    if (req.file) {
+    if (storedFilename) {
       try {
-        await fs.unlink(path.join(uploadsDirectory, req.file.filename));
+        await materialStorage.delete(storedFilename);
       } catch (cleanupError) {
-        if (cleanupError.code !== 'ENOENT') {
-          console.error('Failed to remove an unrecorded study-material file.');
-        }
+        console.error('Failed to remove an unrecorded study-material file:', cleanupError.code || cleanupError.name);
       }
     }
     next(error);
@@ -263,11 +264,7 @@ router.delete('/:id', async (req, res, next) => {
     if (!result.affectedRows) {
       return res.status(404).json({ error: 'Material not found or not owned by student' });
     }
-    try {
-      await fs.unlink(path.join(uploadsDirectory, rows[0].file_path));
-    } catch (error) {
-      if (error.code !== 'ENOENT') return next(error);
-    }
+    await materialStorage.delete(rows[0].file_path);
     return res.status(204).send();
   } catch (error) {
     return next(error);

@@ -15,6 +15,8 @@ const progressRoutes = require("./routes/progress");
 const leaderboardRoutes = require("./routes/leaderboard");
 const notificationRoutes = require("./routes/notifications");
 
+const { getTlsDiagnostics } = require('./config/db');
+
 const unavailableDatabaseErrorCodes = new Set([
   "ER_ACCESS_DENIED_ERROR",
   "ER_BAD_DB_ERROR",
@@ -27,6 +29,26 @@ const unavailableDatabaseErrorCodes = new Set([
   "PROTOCOL_CONNECTION_LOST",
   "PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR",
 ]);
+
+function createAuthLimiter() {
+  const attempts = new Map();
+  const windowMs = Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000);
+  const maxAttempts = Number(process.env.AUTH_RATE_LIMIT_MAX || 20);
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = `${req.ip}:${req.path}`;
+    const record = attempts.get(key);
+    if (!record || now >= record.resetAt) {
+      attempts.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+    record.count += 1;
+    if (record.count > maxAttempts) {
+      return res.status(429).json({ error: 'Too many authentication attempts. Try again later.' });
+    }
+    return next();
+  };
+}
 
 function createApp(pool) {
   const app = express();
@@ -51,6 +73,11 @@ function createApp(pool) {
     }),
   );
   app.use(express.json({ limit: "1mb" }));
+  app.use("/api/auth", createAuthLimiter());
+
+  app.get("/healthz", (_req, res) => {
+    res.status(200).json({ status: "ok", backend: "ok" });
+  });
 
   app.get("/api/health", async (_req, res) => {
     if (!pool) {
@@ -83,14 +110,43 @@ function createApp(pool) {
         connection?.release();
       }
     }
-    if (lastError?.code)
-      console.error(`SYNQ health database check failed: ${lastError.code}`);
+    if (lastError) {
+      const cause = lastError.cause;
+      const tlsStack = Array.isArray(lastError.stack)
+        ? lastError.stack
+        : String(lastError.stack || '').split('\n').slice(0, 4);
+      console.error('SYNQ health database check failed', {
+        code: lastError.code || null,
+        errno: lastError.errno ?? null,
+        syscall: lastError.syscall || null,
+        fatal: lastError.fatal ?? null,
+        causeCode: cause?.code || null,
+        causeErrno: cause?.errno ?? null,
+        causeSyscall: cause?.syscall || null,
+        causeFatal: cause?.fatal ?? null,
+        tls: getTlsDiagnostics(),
+        stackTop: tlsStack.map((line) =>
+          String(line)
+            .replace(process.env.DB_PASSWORD || '\u0000', '[REDACTED]')
+            .replace(process.env.DB_USER || '\u0000', '[REDACTED]')
+            .replace(process.env.JWT_SECRET || '\u0000', '[REDACTED]'),
+        ),
+      });
+    }
+    const cause = lastError?.cause;
     return res.status(503).json({
       status: "database unavailable",
       backend: "ok",
       database: {
         connection: connectionEstablished ? "ok" : "failed",
         query: "failed",
+      },
+      diagnostic: {
+        code: lastError?.code || null,
+        errno: lastError?.errno ?? null,
+        syscall: lastError?.syscall || null,
+        causeCode: cause?.code || null,
+        tls: getTlsDiagnostics(),
       },
       liveDatabase: false,
     });

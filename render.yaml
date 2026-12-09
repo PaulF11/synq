@@ -8,7 +8,7 @@ services:
     rootDir: backend
     buildCommand: npm install
     startCommand: npm start
-    healthCheckPath: /api/health
+    healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV
         value: production
@@ -31,4 +31,22 @@ services:
       - key: DB_SSL_CA_PATH
         sync: false
       - key: CORS_ORIGIN
+        sync: false
+      - key: DB_CONNECT_TIMEOUT_MS
+        value: 10000
+      - key: DB_POOL_LIMIT
+        value: 10
+      - key: AUTH_RATE_LIMIT_WINDOW_MS
+        value: 900000
+      - key: AUTH_RATE_LIMIT_MAX
+        value: 20
+      - key: MATERIAL_STORAGE
+        value: local
+      - key: R2_ENDPOINT
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
         sync: false

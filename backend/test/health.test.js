@@ -6,6 +6,12 @@ const { createApp } = require('../src/app');
 process.env.JWT_SECRET = 'test-secret-that-is-long-enough';
 process.env.CORS_ORIGIN = 'http://localhost';
 
+test('healthz reports server liveness without a database', async () => {
+  const response = await request(createApp(null)).get('/healthz');
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, { status: 'ok', backend: 'ok' });
+});
+
 test('health reports unavailable database without credentials', async () => {
   const response = await request(createApp(null)).get('/api/health');
   assert.equal(response.status, 503);

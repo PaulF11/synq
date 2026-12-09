@@ -38,6 +38,8 @@ backend/.env.migrate
 /secrets/
 backend/uploads/*
 !backend/uploads/.gitkeep
+node_modules/
+backend/node_modules/
 
 # Symbolication related
 app.*.symbols
