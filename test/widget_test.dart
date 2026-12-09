@@ -4,10 +4,13 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:synq/main.dart';
+import 'package:synq/services/synq_api.dart';
 import 'package:synq/screens/module_screens.dart';
 import 'package:synq/state/synq_state.dart';
 import 'package:synq/widgets/synq_shell.dart';
@@ -103,23 +106,23 @@ void main() {
     await tester.tap(find.text('Begin quiz'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Boolean'));
+    await tester.tap(find.byType(RadioListTile<int>).at(1));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Repeats a block of statements'));
+    await tester.tap(find.byType(RadioListTile<int>).at(1));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Switch statement'));
+    await tester.tap(find.byType(RadioListTile<int>).at(0));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('A value supplied to a function'));
+    await tester.tap(find.byType(RadioListTile<int>).at(0));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('==='));
+    await tester.tap(find.byType(RadioListTile<int>).at(1));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Submit quiz'));
     await tester.pumpAndSettle();
@@ -312,4 +315,287 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    await tester.binding.setSurfaceSize(const Size(1200, 1400
+    await tester.binding.setSurfaceSize(const Size(1200, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = SynqState()
+      ..signIn()
+      ..selectModule('Account');
+    await tester.pumpWidget(
+      ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Log out'));
+    await tester.tap(find.text('Log out'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Are you sure you want to log out of SYNQ?'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(state.authenticated, isTrue);
+
+    await tester.ensureVisible(find.text('Log out'));
+    await tester.tap(find.text('Log out'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Log out'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(state.authenticated, isFalse);
+    expect(find.text('Continue in demo mode'), findsOneWidget);
+
+    await tester.tap(find.text('Continue in demo mode'));
+    await tester.pumpAndSettle();
+    expect(state.authenticated, isTrue);
+    expect(find.text('Keep your momentum, Sofia.'), findsOneWidget);
+  });
+
+  testWidgets('profile fits a narrow mobile layout', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = SynqState()
+      ..signIn()
+      ..selectModule('Account');
+    await tester.pumpWidget(
+      ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Student information'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('collaboration search opens a profile and sends a request', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(1440, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final requests = <http.Request>[];
+    final api = SynqApi(
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/students') {
+          return http.Response(
+            jsonEncode({
+              'students': [
+                {
+                  'id': 'student-b',
+                  'fullName': 'Avery Patel',
+                  'course': 'Computer Science',
+                  'university': 'North Campus',
+                  'yearLevel': 'Year 2',
+                  'subjects': ['Algorithms'],
+                  'skills': ['Flutter'],
+                  'interests': ['Accessibility'],
+                  'connectionStatus': 'none',
+                },
+              ],
+              'page': {'limit': 20, 'offset': 0, 'total': 1, 'hasMore': false},
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/api/connections/requests' &&
+            request.method == 'POST') {
+          return http.Response(jsonEncode({'id': 'request-1'}), 201);
+        }
+        return http.Response('[]', 200);
+      }),
+    );
+    final state = SynqState(api: api)
+      ..authenticated = true
+      ..studentId = 'student-a'
+      ..selectedModule = 'Collaboration';
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Discover students'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'algorithms');
+    await tester.pumpAndSettle();
+    expect(
+      requests.any(
+        (request) =>
+            request.url.path == '/api/students' &&
+            request.url.queryParameters['q'] == 'algorithms',
+      ),
+      isTrue,
+    );
+
+    await tester.tap(find.text('Avery Patel'));
+    await tester.pumpAndSettle();
+    expect(find.text('University: North Campus'), findsOneWidget);
+    expect(find.text('Skills: Flutter'), findsOneWidget);
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(
+      requests.any(
+        (request) =>
+            request.url.path == '/api/connections/requests' &&
+            request.method == 'POST',
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets('collaboration discovery shows errors on a narrow screen', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final api = SynqApi(
+      client: MockClient((request) async {
+        if (request.url.path == '/api/students') {
+          return http.Response(jsonEncode({'error': 'Unavailable'}), 503);
+        }
+        return http.Response('[]', 200);
+      }),
+    );
+    final state = SynqState(api: api)
+      ..authenticated = true
+      ..studentId = 'student-a'
+      ..selectedModule = 'Collaboration';
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Could not load students:'), findsOneWidget);
+    expect(find.text('Discover students'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('registration screen validates errors and persists a session', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final requests = <http.Request>[];
+    final api = SynqApi(
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/auth/register') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          if ((body['fullName'] as String).trim().isEmpty) {
+            return http.Response(jsonEncode({'error': 'Validation failed'}), 400);
+          }
+          return http.Response(
+            jsonEncode({
+              'token': 'registration-session-token',
+              'student': {
+                'id': '123e4567-e89b-42d3-a456-426614174098',
+                'fullName': body['fullName'],
+                'email': body['email'],
+                'username': body['username'],
+                'program': body['program'],
+                'avatarUrl': null,
+              },
+            }),
+            201,
+          );
+        }
+        return http.Response('[]', 200);
+      }),
+    );
+    final state = SynqState(api: api);
+    await tester.pumpWidget(
+      ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Register'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Validation failed'), findsOneWidget);
+    expect(state.authenticated, isFalse);
+
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'Registration QA Student');
+    await tester.enterText(fields.at(1), 'registration_qa');
+    await tester.enterText(fields.at(2), 'registration-qa@example.test');
+    await tester.enterText(fields.at(3), 'Registration-QA-Password-2026!');
+    await tester.enterText(fields.at(4), 'Computer Science');
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+
+    expect(state.authenticated, isTrue);
+    expect(state.demoMode, isFalse);
+    expect(state.userName, 'Registration QA Student');
+    expect(find.text('Dashboard'), findsWidgets);
+    expect(
+      requests.where((request) => request.url.path == '/api/auth/register').length,
+      2,
+    );
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('synq_access_token'), 'registration-session-token');
+  });
+
+  testWidgets('login screen rejects invalid credentials and opens the account', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = SynqApi(
+      client: MockClient((request) async {
+        if (request.url.path == '/api/auth/login') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          if (body['email'] != 'login-qa@example.test' ||
+              body['password'] != 'Login-QA-Password-2026!') {
+            return http.Response(
+              jsonEncode({'error': 'Invalid email or password'}),
+              401,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'token': 'login-session-token',
+              'student': {
+                'id': '123e4567-e89b-42d3-a456-426614174097',
+                'fullName': 'Login QA Student',
+                'email': body['email'],
+                'username': null,
+                'program': 'Software Engineering',
+                'avatarUrl': null,
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      }),
+    );
+    final state = SynqState(api: api);
+    await tester.pumpWidget(
+      ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
+    );
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'login-qa@example.test');
+    await tester.enterText(fields.at(1), 'Incorrect-Password-000!');
+    await tester.tap(find.widgetWithText(FilledButton, 'Login'));
+    await tester.pumpAndSettle();
+    expect(find.text('Invalid email or password'), findsOneWidget);
+    expect(state.authenticated, isFalse);
+
+    await tester.enterText(fields.at(1), 'Login-QA-Password-2026!');
+    await tester.tap(find.widgetWithText(FilledButton, 'Login'));
+    await tester.pumpAndSettle();
+
+    expect(state.authenticated, isTrue);
+    expect(state.userName, 'Login QA Student');
+    expect(find.text('Dashboard'), findsWidgets);
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('synq_access_token'), 'login-session-token');
+  });
+}

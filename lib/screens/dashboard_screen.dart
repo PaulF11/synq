@@ -136,13 +136,11 @@ class _LiveDashboardState extends State<_LiveDashboard> {
           (row) => row?['id'] == currentId,
           orElse: () => null,
         );
-        final averageScore = summary['average_score'];
+        final averageScore =
+            double.tryParse('${summary['average_score']}') ?? 0;
         final metrics = [
           ('Quizzes completed', '${_number(summary['attempt_count'])}'),
-          (
-            'Average score',
-            '${averageScore is num ? averageScore.toStringAsFixed(1) : '0.0'}%',
-          ),
+          ('Average score', '${averageScore.toStringAsFixed(1)}%'),
           ('Available quizzes', '${quizzes.length}'),
           (
             'Global ranking',

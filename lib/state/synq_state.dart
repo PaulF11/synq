@@ -7,23 +7,31 @@ import '../models/quiz_content.dart';
 import '../services/synq_api.dart';
 
 class SynqState extends ChangeNotifier {
-  SynqState() {
+  SynqState({SynqApi? api}) : api = api ?? SynqApi() {
     restoreSession();
   }
 
   bool authenticated = false;
-  bool demoMode = true;
+  bool demoMode = false;
   String selectedModule = 'Dashboard';
   String userName = 'Sofia Reyes';
   String userEmail = 'sofia.reyes@synq.demo';
   String userUsername = '';
   String userProgram = '';
+  String userUniversity = '';
+  String userYearLevel = '';
+  List<String> userSubjects = [];
+  List<String> userSkills = [];
+  List<String> userInterests = [];
   String? avatarImageData;
   String? avatarUrl;
-  String qrIdentifier = 'demo';
   String? studentId;
-  final SynqApi api = SynqApi();
+  String? pendingChallengeId;
+  String? pendingChallengeQuizId;
+  final SynqApi api;
   String? authError;
+  bool liveDataLoading = false;
+  String? liveDataError;
 
   final quizzes = demoQuizContent
       .map(
@@ -79,10 +87,14 @@ class SynqState extends ChangeNotifier {
     userEmail = 'sofia.reyes@synq.demo';
     userUsername = '';
     userProgram = '';
+    userUniversity = '';
+    userYearLevel = '';
+    userSubjects = [];
+    userSkills = [];
+    userInterests = [];
     avatarImageData = null;
     avatarUrl = null;
     studentId = null;
-    qrIdentifier = 'demo';
     notifyListeners();
   }
 
@@ -202,6 +214,8 @@ class SynqState extends ChangeNotifier {
     quizzes.clear();
     discussions.clear();
     materials.clear();
+    liveDataLoading = true;
+    liveDataError = null;
     notifyListeners();
     try {
       final quizRows = await api.getQuizzes();
@@ -269,24 +283,35 @@ class SynqState extends ChangeNotifier {
               subject: data['subject'] as String,
               uploader: data['uploader_name'] as String? ?? 'SYNQ student',
               size: size,
+              fileExtension: data['file_extension'] as String?,
             );
           }),
         );
       authError = null;
-      notifyListeners();
     } on SynqApiException catch (error) {
-      authError = 'Live data is unavailable: ${error.message}';
-      notifyListeners();
+      liveDataError = error.message;
     } catch (error) {
-      authError = 'Live data is unavailable: $error';
+      liveDataError = '$error';
+    } finally {
+      liveDataLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<void> loadProfile() async {
+    _applyProfile(await api.me());
+    notifyListeners();
   }
 
   Future<void> saveProfile({
     required String fullName,
     required String username,
     required String program,
+    String university = '',
+    String yearLevel = '',
+    List<String> subjects = const [],
+    List<String> skills = const [],
+    List<String> interests = const [],
     String? avatarImageData,
     bool clearAvatar = false,
   }) async {
@@ -294,6 +319,11 @@ class SynqState extends ChangeNotifier {
       userName = fullName;
       userUsername = username;
       userProgram = program;
+      userUniversity = university;
+      userYearLevel = yearLevel;
+      userSubjects = [...subjects];
+      userSkills = [...skills];
+      userInterests = [...interests];
       if (avatarImageData != null || clearAvatar) {
         this.avatarImageData = clearAvatar ? null : avatarImageData;
       }
@@ -301,6 +331,11 @@ class SynqState extends ChangeNotifier {
       await prefs.setString('synq_demo_full_name', userName);
       await prefs.setString('synq_demo_username', userUsername);
       await prefs.setString('synq_demo_program', userProgram);
+      await prefs.setString('synq_demo_university', userUniversity);
+      await prefs.setString('synq_demo_year_level', userYearLevel);
+      await prefs.setStringList('synq_demo_subjects', userSubjects);
+      await prefs.setStringList('synq_demo_skills', userSkills);
+      await prefs.setStringList('synq_demo_interests', userInterests);
       final imageData = this.avatarImageData;
       if (imageData == null) {
         await prefs.remove('synq_demo_avatar');
@@ -314,6 +349,13 @@ class SynqState extends ChangeNotifier {
         clearUsername: username.isEmpty,
         program: program.isEmpty ? null : program,
         clearProgram: program.isEmpty,
+        university: university.isEmpty ? null : university,
+        clearUniversity: university.isEmpty,
+        yearLevel: yearLevel.isEmpty ? null : yearLevel,
+        clearYearLevel: yearLevel.isEmpty,
+        subjects: subjects,
+        skills: skills,
+        interests: interests,
         clearAvatar: false,
       );
       _applyProfile(profile);
@@ -346,15 +388,12 @@ class SynqState extends ChangeNotifier {
     userName = prefs.getString('synq_demo_full_name') ?? userName;
     userUsername = prefs.getString('synq_demo_username') ?? '';
     userProgram = prefs.getString('synq_demo_program') ?? '';
+    userUniversity = prefs.getString('synq_demo_university') ?? '';
+    userYearLevel = prefs.getString('synq_demo_year_level') ?? '';
+    userSubjects = prefs.getStringList('synq_demo_subjects') ?? [];
+    userSkills = prefs.getStringList('synq_demo_skills') ?? [];
+    userInterests = prefs.getStringList('synq_demo_interests') ?? [];
     avatarImageData = prefs.getString('synq_demo_avatar');
-    notifyListeners();
-  }
-
-  Future<void> loadLocalAvatar() async {
-    final prefs = await SharedPreferences.getInstance();
-    avatarImageData = prefs.getString(
-      demoMode ? 'synq_demo_avatar' : 'synq_local_avatar',
-    );
     notifyListeners();
   }
 
@@ -363,12 +402,16 @@ class SynqState extends ChangeNotifier {
     userEmail = profile['email'] as String? ?? userEmail;
     userUsername = profile['username'] as String? ?? '';
     userProgram = profile['program'] as String? ?? '';
+    userUniversity = profile['university'] as String? ?? '';
+    userYearLevel = profile['yearLevel'] as String? ?? '';
+    userSubjects = _stringList(profile['subjects']);
+    userSkills = _stringList(profile['skills']);
+    userInterests = _stringList(profile['interests']);
     final serverAvatarUrl = profile['avatarUrl'] as String?;
     avatarUrl = serverAvatarUrl?.startsWith('/') == true
         ? '${api.serverBaseUrl}$serverAvatarUrl'
         : serverAvatarUrl;
     studentId = profile['id'] as String? ?? studentId;
-    qrIdentifier = profile['qrIdentifier'] as String? ?? qrIdentifier;
   }
 
   void selectModule(String module) {
@@ -386,3 +429,7 @@ class SynqState extends ChangeNotifier {
     notifyListeners();
   }
 }
+
+List<String> _stringList(dynamic value) => value is List
+  ? value.whereType<String>().toList()
+  : <String>[];

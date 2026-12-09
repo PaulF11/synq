@@ -1,0 +1,1533 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../state/synq_state.dart';
+import '../theme/synq_theme.dart';
+
+class CollaborationScreen extends StatefulWidget {
+  const CollaborationScreen({super.key});
+
+  @override
+  State<CollaborationScreen> createState() => _CollaborationScreenState();
+}
+
+class _CollaborationScreenState extends State<CollaborationScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+  String? _conversationId;
+  String _conversationTitle = 'Conversation';
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 5, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  void _openConversation(String id, String title) {
+    setState(() {
+      _conversationId = id;
+      _conversationTitle = title;
+    });
+    _tabs.animateTo(2);
+  }
+
+  void _queueChallenge(String id, String quizId) {
+    final state = context.read<SynqState>();
+    state.pendingChallengeId = id;
+    state.pendingChallengeQuizId = quizId;
+    state.selectModule('Quizzes');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Container(
+          color: Colors.white,
+          alignment: Alignment.centerLeft,
+          child: TabBar(
+            controller: _tabs,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: const [
+              Tab(text: 'Discover'),
+              Tab(text: 'Connections'),
+              Tab(text: 'Messages'),
+              Tab(text: 'Study groups'),
+              Tab(text: 'Challenges'),
+            ],
+          ),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              _DiscoverTab(onOpenConversation: _openConversation),
+              _ConnectionsTab(onOpenConversation: _openConversation),
+              _MessagesTab(
+                conversationId: _conversationId,
+                conversationTitle: _conversationTitle,
+                onSelect: _openConversation,
+                onBack: () => setState(() => _conversationId = null),
+              ),
+              const _StudyGroupsTab(),
+              _ChallengesTab(onStartChallenge: _queueChallenge),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String _text(dynamic value, [String fallback = '']) =>
+    value is String ? value : fallback;
+
+bool _isTrue(dynamic value) => value == true || value == 1;
+
+List<String> _strings(dynamic value) => value is List
+    ? value.whereType<String>().toList()
+    : <String>[];
+
+String _join(dynamic value) => _strings(value).join(', ');
+
+void _showError(BuildContext context, Object error) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(error.toString())),
+  );
+}
+
+class _DiscoverTab extends StatefulWidget {
+  const _DiscoverTab({required this.onOpenConversation});
+
+  final void Function(String id, String title) onOpenConversation;
+
+  @override
+  State<_DiscoverTab> createState() => _DiscoverTabState();
+}
+
+class _DiscoverTabState extends State<_DiscoverTab> {
+  final _query = TextEditingController();
+  final _university = TextEditingController();
+  final _course = TextEditingController();
+  final _yearLevel = TextEditingController();
+  final _subject = TextEditingController();
+  final _skill = TextEditingController();
+  final _interest = TextEditingController();
+  Timer? _debounce;
+  late Future<Map<String, dynamic>> _results;
+
+  @override
+  void initState() {
+    super.initState();
+    _results = _search();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _query.dispose();
+    _university.dispose();
+    _course.dispose();
+    _yearLevel.dispose();
+    _subject.dispose();
+    _skill.dispose();
+    _interest.dispose();
+    super.dispose();
+  }
+
+  Future<Map<String, dynamic>> _search() => context
+      .read<SynqState>()
+      .api
+      .discoverStudents(
+        query: _query.text,
+        university: _university.text,
+        course: _course.text,
+        yearLevel: _yearLevel.text,
+        subject: _subject.text,
+        skill: _skill.text,
+        interest: _interest.text,
+      );
+
+  void _queueSearch() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) setState(() => _results = _search());
+    });
+  }
+
+  void _clearFilters() {
+    _query.clear();
+    _university.clear();
+    _course.clear();
+    _yearLevel.clear();
+    _subject.clear();
+    _skill.clear();
+    _interest.clear();
+    setState(() => _results = _search());
+  }
+
+  Future<void> _openProfile(Map<String, dynamic> student) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _StudentProfileDialog(
+            studentId: _text(student['id'] ?? ''),
+        onOpenConversation: widget.onOpenConversation,
+      ),
+    );
+    if (mounted) setState(() => _results = _search());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(width < 600 ? 16 : 28),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Discover students',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Find study partners by academic background and interests.',
+                style: TextStyle(color: SynqTheme.slate),
+              ),
+              const SizedBox(height: 20),
+              TextField(
+                controller: _query,
+                onChanged: (_) => _queueSearch(),
+                decoration: const InputDecoration(
+                  labelText: 'Search students, subjects, skills, or interests',
+                  prefixIcon: Icon(Icons.search),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Filters'),
+                children: [
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final columns = constraints.maxWidth >= 700 ? 3 : 1;
+                      final fieldWidth = (constraints.maxWidth - 24 * (columns - 1)) / columns;
+                      return Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          _filterField(_university, 'University or college', fieldWidth),
+                          _filterField(_course, 'Course', fieldWidth),
+                          _filterField(_yearLevel, 'Year level', fieldWidth),
+                          _filterField(_subject, 'Subject', fieldWidth),
+                          _filterField(_skill, 'Skill', fieldWidth),
+                          _filterField(_interest, 'Interest', fieldWidth),
+                        ],
+                      );
+                    },
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _clearFilters,
+                      icon: const Icon(Icons.clear),
+                      label: const Text('Clear filters'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              FutureBuilder<Map<String, dynamic>>(
+                future: _results,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(32),
+                        child: CircularProgressIndicator(),
+                      ),
+                    );
+                  }
+                  if (snapshot.hasError) {
+                    return _LoadError(
+                      message: 'Could not load students: ${snapshot.error}',
+                      onRetry: () => setState(() => _results = _search()),
+                    );
+                  }
+                  final students = snapshot.data?['students'] as List<dynamic>? ?? [];
+                  final page = snapshot.data?['page'] as Map<String, dynamic>? ?? {};
+                  if (students.isEmpty) {
+                    return const _EmptyState(
+                      title: 'No students found',
+                      message: 'Try a different name, subject, course, or skill.',
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${page['total'] ?? students.length} students'),
+                      const SizedBox(height: 8),
+                      for (final item in students)
+                        _StudentTile(
+                          student: item as Map<String, dynamic>,
+                          onOpen: () => _openProfile(item),
+                          onMessage: () async {
+                            final student = item as Map<String, dynamic>;
+                            try {
+                              final conversation = await context
+                                  .read<SynqState>()
+                                  .api
+                                  .createConversation(_text(student['id']));
+                              widget.onOpenConversation(
+                                _text(conversation['id']),
+                                _text(student['fullName'], 'Conversation'),
+                              );
+                            } catch (error) {
+                              if (context.mounted) _showError(context, error);
+                            }
+                          },
+                        ),
+                      if (_isTrue(page['hasMore']))
+                        Align(
+                          alignment: Alignment.center,
+                          child: OutlinedButton(
+                            onPressed: () async {
+                              try {
+                                final currentOffset = page['offset'] as int? ?? 0;
+                                final more = await context.read<SynqState>().api.discoverStudents(
+                                  query: _query.text,
+                                  university: _university.text,
+                                  course: _course.text,
+                                  yearLevel: _yearLevel.text,
+                                  subject: _subject.text,
+                                  skill: _skill.text,
+                                  interest: _interest.text,
+                                  offset: currentOffset + (page['limit'] as int? ?? 20),
+                                );
+                                if (!mounted) return;
+                                setState(() {
+                                  final combined = [...students, ...more['students'] as List<dynamic>];
+                                  _results = Future.value({
+                                    'students': combined,
+                                    'page': more['page'],
+                                  });
+                                });
+                              } catch (error) {
+                                if (mounted) _showError(context, error);
+                              }
+                            },
+                            child: const Text('Load more'),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _filterField(TextEditingController controller, String label, double width) =>
+      SizedBox(
+        width: width,
+        child: TextField(
+          controller: controller,
+          onChanged: (_) => _queueSearch(),
+          decoration: InputDecoration(labelText: label),
+        ),
+      );
+}
+
+class _StudentTile extends StatelessWidget {
+  const _StudentTile({
+    required this.student,
+    required this.onOpen,
+    required this.onMessage,
+  });
+
+  final Map<String, dynamic> student;
+  final VoidCallback onOpen;
+  final VoidCallback onMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _text(student['fullName'], 'SYNQ student');
+    final course = _text(student['course']);
+    final university = _text(student['university']);
+    final status = _text(student['connectionStatus'], 'none');
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        onTap: onOpen,
+        leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+        title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text([
+          if (course.isNotEmpty) course,
+          if (university.isNotEmpty) university,
+          if (_text(student['yearLevel']).isNotEmpty) _text(student['yearLevel']),
+          if (_strings(student['skills']).isNotEmpty) _join(student['skills']),
+        ].join(' · ')),
+        trailing: status == 'connected'
+            ? IconButton(
+                tooltip: 'Message',
+                onPressed: onMessage,
+                icon: const Icon(Icons.chat_bubble_outline),
+              )
+            : IconButton(
+                tooltip: status == 'outgoing_pending' ? 'Request sent' : 'View profile',
+                onPressed: onOpen,
+                icon: Icon(
+                  status == 'outgoing_pending'
+                      ? Icons.hourglass_top
+                      : Icons.arrow_forward,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _StudentProfileDialog extends StatefulWidget {
+  const _StudentProfileDialog({
+    required this.studentId,
+    required this.onOpenConversation,
+  });
+
+  final String studentId;
+  final void Function(String id, String title) onOpenConversation;
+
+  @override
+  State<_StudentProfileDialog> createState() => _StudentProfileDialogState();
+}
+
+class _StudentProfileDialogState extends State<_StudentProfileDialog> {
+  late Future<Map<String, dynamic>> _profile;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _profile = context.read<SynqState>().api.getStudentProfile(widget.studentId);
+  }
+
+  Future<void> _sendRequest() async {
+    setState(() => _busy = true);
+    try {
+      await context.read<SynqState>().api.sendConnectionRequest(widget.studentId);
+      if (!mounted) return;
+      setState(() => _profile = context.read<SynqState>().api.getStudentProfile(widget.studentId));
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _message(Map<String, dynamic> profile) async {
+    setState(() => _busy = true);
+    try {
+      final conversation = await context.read<SynqState>().api.createConversation(widget.studentId);
+      if (!mounted) return;
+      Navigator.pop(context);
+      widget.onOpenConversation(
+        _text(conversation['id']),
+        _text(profile['fullName'], 'Conversation'),
+      );
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Student profile'),
+      content: SizedBox(
+        width: 500,
+        child: FutureBuilder<Map<String, dynamic>>(
+          future: _profile,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const SizedBox(
+                height: 100,
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (snapshot.hasError) return Text('Could not load profile: ${snapshot.error}');
+            final profile = snapshot.data ?? {};
+            final status = _text(profile['connectionStatus'], 'none');
+            return SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_text(profile['fullName'], 'SYNQ student'),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  for (final detail in [
+                    ('University', _text(profile['university'])),
+                    ('Course', _text(profile['course'])),
+                    ('Year level', _text(profile['yearLevel'])),
+                    ('Subjects', _join(profile['subjects'])),
+                    ('Skills', _join(profile['skills'])),
+                    ('Interests', _join(profile['interests'])),
+                  ])
+                    if (detail.$2.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text('${detail.$1}: ${detail.$2}'),
+                      ),
+                  const SizedBox(height: 8),
+                  if (status == 'none')
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _sendRequest,
+                      icon: const Icon(Icons.person_add_alt_1),
+                      label: Text(_busy ? 'Sending…' : 'Send connection request'),
+                    )
+                  else if (status == 'outgoing_pending')
+                    const Text('Connection request sent.')
+                  else if (status == 'incoming_pending')
+                    const Text('Respond to this request in Connections.')
+                  else
+                    FilledButton.icon(
+                      onPressed: _busy ? null : () => _message(profile),
+                      icon: const Icon(Icons.chat_bubble_outline),
+                      label: const Text('Message'),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+      ],
+    );
+  }
+}
+
+class _ConnectionsTab extends StatefulWidget {
+  const _ConnectionsTab({required this.onOpenConversation});
+  final void Function(String id, String title) onOpenConversation;
+
+  @override
+  State<_ConnectionsTab> createState() => _ConnectionsTabState();
+}
+
+class _ConnectionsTabState extends State<_ConnectionsTab> {
+  late Future<List<dynamic>> _connections;
+  late Future<Map<String, dynamic>> _requests;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  void _reload() {
+    final api = context.read<SynqState>().api;
+    _connections = api.getConnections();
+    _requests = api.getConnectionRequests();
+  }
+
+  Future<void> _respond(String id, String status) async {
+    try {
+      await context.read<SynqState>().api.respondFriendRequest(id, status ?? '');
+      if (mounted) setState(_reload);
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    }
+  }
+
+  Future<void> _remove(Map<String, dynamic> student) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove connection?'),
+        content: Text('Remove ${_text(student['full_name'], 'this student')} from your connections?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await context.read<SynqState>().api.removeConnection(_text(student['id'] ?? ''));
+      if (mounted) setState(_reload);
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    }
+  }
+
+  Future<void> _message(Map<String, dynamic> student) async {
+    try {
+      final conversation = await context.read<SynqState>().api.createConversation(_text(student['id'] ?? ''));
+      widget.onOpenConversation(
+        _text(conversation['id']),
+        _text(student['full_name'], 'Conversation'),
+      );
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<SynqState>();
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 16 : 28),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(child: Text('Connections', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))),
+                  IconButton(onPressed: () => setState(_reload), tooltip: 'Refresh connections', icon: const Icon(Icons.refresh)),
+                ],
+              ),
+              FutureBuilder<Map<String, dynamic>>(
+                future: _requests,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) return const LinearProgressIndicator();
+                  if (snapshot.hasError) return _LoadError(message: 'Could not load requests: ${snapshot.error}', onRetry: () => setState(_reload));
+                  final incoming = snapshot.data?['incoming'] as List<dynamic>? ?? [];
+                  final outgoing = snapshot.data?['outgoing'] as List<dynamic>? ?? [];
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _SectionHeading(title: 'Incoming requests', count: incoming.length),
+                      if (incoming.isEmpty) const _EmptyState(title: 'No incoming requests', message: 'New requests from students will appear here.'),
+                      for (final item in incoming)
+                        _RequestTile(
+                          item: item as Map<String, dynamic>,
+                          onAccept: () => _respond(_text((item as Map<String, dynamic>)['id']), 'accepted'),
+                          onDecline: () => _respond(_text((item as Map<String, dynamic>)['id']), 'declined'),
+                        ),
+                      const SizedBox(height: 12),
+                      _SectionHeading(title: 'Outgoing requests', count: outgoing.length),
+                      if (outgoing.isEmpty) const _EmptyState(title: 'No outgoing requests', message: 'Requests you send will appear here.'),
+                      for (final item in outgoing)
+                        _OutgoingRequestTile(
+                          item: item as Map<String, dynamic>,
+                          onCancel: () async {
+                            try {
+                              await state.api.cancelConnectionRequest(_text((item as Map<String, dynamic>)['id']));
+                              if (mounted) setState(_reload);
+                            } catch (error) {
+                              if (mounted) _showError(context, error);
+                            }
+                          },
+                        ),
+                      const SizedBox(height: 12),
+                      _SectionHeading(title: 'Connected students'),
+                      FutureBuilder<List<dynamic>>(
+                        future: _connections,
+                        builder: (context, connectionsSnapshot) {
+                          if (connectionsSnapshot.connectionState == ConnectionState.waiting) return const LinearProgressIndicator();
+                          if (connectionsSnapshot.hasError) return Text('Could not load connections: ${connectionsSnapshot.error}');
+                          final connections = connectionsSnapshot.data ?? [];
+                          if (connections.isEmpty) return const _EmptyState(title: 'No connections yet', message: 'Search Discover to find students to study with.');
+                          return Column(
+                            children: [
+                              for (final connection in connections)
+                                _ConnectionTile(
+                                  student: connection as Map<String, dynamic>,
+                                  onMessage: () => _message(connection as Map<String, dynamic>),
+                                  onRemove: () => _remove(connection as Map<String, dynamic>),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RequestTile extends StatelessWidget {
+  const _RequestTile({required this.item, required this.onAccept, required this.onDecline});
+  final Map<String, dynamic> item;
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+          title: Text(_text(item['full_name'], 'Student')),
+          subtitle: Text([_text(item['course']), _text(item['university'])].where((x) => x.isNotEmpty).join(' · ')),
+          trailing: Wrap(
+            children: [
+              IconButton(tooltip: 'Accept request', onPressed: onAccept, icon: const Icon(Icons.check_circle_outline)),
+              IconButton(tooltip: 'Decline request', onPressed: onDecline, icon: const Icon(Icons.close)),
+            ],
+          ),
+        ),
+      );
+}
+
+class _OutgoingRequestTile extends StatelessWidget {
+  const _OutgoingRequestTile({required this.item, required this.onCancel});
+  final Map<String, dynamic> item;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        title: Text(_text(item['full_name'], 'Student')),
+        subtitle: const Text('Request pending'),
+        trailing: TextButton(onPressed: onCancel, child: const Text('Cancel')),
+      );
+}
+
+class _ConnectionTile extends StatelessWidget {
+  const _ConnectionTile({required this.student, required this.onMessage, required this.onRemove});
+  final Map<String, dynamic> student;
+  final VoidCallback onMessage;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+          title: Text(_text(student['full_name'], 'Student')),
+          subtitle: Text([_text(student['course']), _text(student['university'])].where((x) => x.isNotEmpty).join(' · ')),
+          trailing: Wrap(
+            children: [
+              IconButton(tooltip: 'Message', onPressed: onMessage, icon: const Icon(Icons.chat_bubble_outline)),
+              IconButton(tooltip: 'Remove connection', onPressed: onRemove, icon: const Icon(Icons.person_remove_outlined)),
+            ],
+          ),
+        ),
+      );
+}
+
+class _MessagesTab extends StatefulWidget {
+  const _MessagesTab({
+    required this.conversationId,
+    required this.conversationTitle,
+    required this.onSelect,
+    required this.onBack,
+  });
+  final String? conversationId;
+  final String conversationTitle;
+  final void Function(String id, String title) onSelect;
+  final VoidCallback onBack;
+
+  @override
+  State<_MessagesTab> createState() => _MessagesTabState();
+}
+
+class _MessagesTabState extends State<_MessagesTab> {
+  late Future<List<dynamic>> _conversations;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  void _reload() => _conversations = context.read<SynqState>().api.getConversations();
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.conversationId != null) {
+      return _ConversationView(
+        key: ValueKey(widget.conversationId),
+        conversationId: widget.conversationId!,
+        title: widget.conversationTitle,
+        onBack: () {
+          widget.onBack();
+          setState(_reload);
+        },
+      );
+    }
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 16 : 28),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(child: Text('Messages', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))),
+                  IconButton(onPressed: () => setState(_reload), tooltip: 'Refresh conversations', icon: const Icon(Icons.refresh)),
+                ],
+              ),
+              FutureBuilder<List<dynamic>>(
+                future: _conversations,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+                  if (snapshot.hasError) return _LoadError(message: 'Could not load conversations: ${snapshot.error}', onRetry: () => setState(_reload));
+                  final rows = snapshot.data ?? [];
+                  if (rows.isEmpty) return const _EmptyState(title: 'No conversations yet', message: 'Open a connected student profile to start a conversation.');
+                  return Column(
+                    children: [
+                      for (final item in rows)
+                        ListTile(
+                          leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+                          title: Text(_text((item as Map<String, dynamic>)['full_name'], 'Student')),
+                          subtitle: Text(_text(item['last_message'], 'Start a conversation')),
+                          onTap: () => widget.onSelect(
+                            _text(item['id']),
+                            _text(item['full_name'], 'Conversation'),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ConversationView extends StatefulWidget {
+  const _ConversationView({super.key, required this.conversationId, required this.title, required this.onBack});
+  final String conversationId;
+  final String title;
+  final VoidCallback onBack;
+
+  @override
+  State<_ConversationView> createState() => _ConversationViewState();
+}
+
+class _ConversationViewState extends State<_ConversationView> {
+  final _composer = TextEditingController();
+  late Future<List<dynamic>> _messages;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    _composer.dispose();
+    super.dispose();
+  }
+
+  void _reload() => _messages = context.read<SynqState>().api.getMessages(widget.conversationId);
+
+  Future<void> _send() async {
+    if (_composer.text.trim().isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await context.read<SynqState>().api.sendMessage(widget.conversationId, _composer.text.trim());
+      _composer.clear();
+      if (mounted) setState(_reload);
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 12 : 24),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                IconButton(onPressed: widget.onBack, tooltip: 'Back to conversations', icon: const Icon(Icons.arrow_back)),
+                Expanded(child: Text(widget.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+                IconButton(onPressed: () => setState(_reload), tooltip: 'Refresh messages', icon: const Icon(Icons.refresh)),
+              ],
+            ),
+            const Divider(),
+            Expanded(
+              child: FutureBuilder<List<dynamic>>(
+                future: _messages,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+                  if (snapshot.hasError) return Center(child: Text('Could not load messages: ${snapshot.error}'));
+                  final messages = snapshot.data ?? [];
+                  if (messages.isEmpty) return const _EmptyState(title: 'No messages yet', message: 'Send the first message to this connection.');
+                  final ownId = context.read<SynqState>().studentId;
+                  return ListView.builder(
+                    itemCount: messages.length,
+                    itemBuilder: (context, index) {
+                      final message = messages[index] as Map<String, dynamic>;
+                      final own = message['sender_id'] == ownId;
+                      return Align(
+                        alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+                        child: Container(
+                          constraints: const BoxConstraints(maxWidth: 620),
+                          margin: const EdgeInsets.symmetric(vertical: 5),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: own ? SynqTheme.lightIndigo : Colors.white,
+                            border: Border.all(color: SynqTheme.border),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_text(message['body'])),
+                              const SizedBox(height: 4),
+                              Text(_formatDate(message['created_at']), style: const TextStyle(fontSize: 11, color: SynqTheme.slate)),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: TextField(controller: _composer, minLines: 1, maxLines: 4, onSubmitted: (_) => _send(), decoration: const InputDecoration(labelText: 'Message'))),
+                const SizedBox(width: 8),
+                IconButton.filled(onPressed: _sending ? null : _send, tooltip: 'Send message', icon: const Icon(Icons.send)),
+              ],
+            ),
+          ],
+        ),
+      );
+}
+
+String _formatDate(dynamic value) {
+  if (value is DateTime) return '${value.toLocal()}';
+  return _text(value);
+}
+
+class _StudyGroupsTab extends StatefulWidget {
+  const _StudyGroupsTab();
+
+  @override
+  State<_StudyGroupsTab> createState() => _StudyGroupsTabState();
+}
+
+class _StudyGroupsTabState extends State<_StudyGroupsTab> {
+  final _query = TextEditingController();
+  late Future<List<dynamic>> _groups;
+  late Future<List<dynamic>> _invitations;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _reload() {
+    final api = context.read<SynqState>().api;
+    _groups = api.getStudyGroups(query: _query.text);
+    _invitations = api.getStudyGroupInvitations();
+  }
+
+  Future<void> _createGroup() async {
+    final name = TextEditingController();
+    final subject = TextEditingController();
+    final description = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Create study group'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(controller: name, decoration: const InputDecoration(labelText: 'Group name'), validator: (v) => (v?.trim().length ?? 0) < 3 ? 'Enter at least 3 characters.' : null),
+              TextFormField(controller: subject, decoration: const InputDecoration(labelText: 'Subject'), validator: (v) => (v?.trim().length ?? 0) < 2 ? 'Enter a subject.' : null),
+              TextFormField(controller: description, maxLines: 3, decoration: const InputDecoration(labelText: 'Description')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () { if (formKey.currentState!.validate()) Navigator.pop(context, true); }, child: const Text('Create')),
+        ],
+      ),
+    );
+    if (created == true) {
+      try {
+        await context.read<SynqState>().api.createStudyGroup({
+          'name': name.text.trim(),
+          'subject': subject.text.trim(),
+          'description': description.text.trim(),
+        });
+        if (mounted) setState(_reload);
+      } catch (error) {
+        if (mounted) _showError(context, error);
+      }
+    }
+    name.dispose();
+    subject.dispose();
+    description.dispose();
+  }
+
+  Future<void> _respondInvitation(String id, String status) async {
+    try {
+      await context.read<SynqState>().api.respondStudyGroupInvitation(id, status);
+      if (mounted) setState(_reload);
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    }
+  }
+
+  Future<void> _openGroup(Map<String, dynamic> group) async {
+    await showDialog<void>(context: context, builder: (_) => _StudyGroupDialog(group: group));
+    if (mounted) setState(_reload);
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 16 : 28),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1000),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(child: Text('Study groups', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))),
+                    FilledButton.icon(onPressed: _createGroup, icon: const Icon(Icons.add), label: const Text('Create group')),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                FutureBuilder<List<dynamic>>(
+                  future: _invitations,
+                  builder: (context, snapshot) {
+                    final invitations = snapshot.data ?? [];
+                    if (snapshot.connectionState == ConnectionState.waiting || invitations.isEmpty) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const _SectionHeading(title: 'Group invitations'),
+                        for (final item in invitations)
+                          _RequestTile(
+                            item: {
+                              'full_name': '${_text((item as Map<String, dynamic>)['group_name'])} · ${_text(item['inviter_name'])}',
+                              'course': _text(item['subject']),
+                            },
+                            onAccept: () => _respondInvitation(_text((item as Map<String, dynamic>)['id']), 'accepted'),
+                            onDecline: () => _respondInvitation(_text((item as Map<String, dynamic>)['id']), 'declined'),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: _query, onChanged: (_) => setState(_reload), decoration: const InputDecoration(labelText: 'Search groups', prefixIcon: Icon(Icons.search))),
+                const SizedBox(height: 12),
+                FutureBuilder<List<dynamic>>(
+                  future: _groups,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+                    if (snapshot.hasError) return _LoadError(message: 'Could not load study groups: ${snapshot.error}', onRetry: () => setState(_reload));
+                    final groups = snapshot.data ?? [];
+                    if (groups.isEmpty) return const _EmptyState(title: 'No study groups found', message: 'Create a group for a subject you want to study.');
+                    return Column(
+                      children: [
+                        for (final item in groups)
+                          _StudyGroupTile(
+                            group: item as Map<String, dynamic>,
+                            onOpen: () => _openGroup(item as Map<String, dynamic>),
+                            onRefresh: () => setState(_reload),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+class _StudyGroupTile extends StatelessWidget {
+  const _StudyGroupTile({required this.group, required this.onOpen, required this.onRefresh});
+  final Map<String, dynamic> group;
+  final VoidCallback onOpen;
+  final VoidCallback onRefresh;
+
+  Future<void> _join(BuildContext context) async {
+    try {
+      await context.read<SynqState>().api.joinStudyGroup(_text(group['id']));
+      onRefresh();
+    } catch (error) {
+      _showError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final member = _isTrue(group['is_member']);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        title: Text(_text(group['name']), style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text('${_text(group['subject'])} · ${group['member_count'] ?? 0} members · ${_text(group['owner_name'])}'),
+        onTap: onOpen,
+        trailing: member
+            ? const Icon(Icons.chevron_right)
+            : TextButton(onPressed: () => _join(context), child: const Text('Join')),
+      ),
+    );
+  }
+}
+
+class _StudyGroupDialog extends StatefulWidget {
+  const _StudyGroupDialog({required this.group});
+  final Map<String, dynamic> group;
+
+  @override
+  State<_StudyGroupDialog> createState() => _StudyGroupDialogState();
+}
+
+class _StudyGroupDialogState extends State<_StudyGroupDialog> {
+  final _message = TextEditingController();
+  late Future<List<dynamic>> _members;
+  late Future<List<dynamic>> _messages;
+  bool _sending = false;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _message.dispose();
+    super.dispose();
+  }
+
+  void _load() {
+    final api = context.read<SynqState>().api;
+    _members = api.getStudyGroupMembers(_text(widget.group['id']));
+    _messages = api.getStudyGroupMessages(_text(widget.group['id']));
+    _loading = false;
+  }
+
+  Future<void> _send() async {
+    if (_message.text.trim().isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await context.read<SynqState>().api.sendStudyGroupMessage(_text(widget.group['id']), _message.text.trim());
+      _message.clear();
+      if (mounted) setState(_load);
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _invite() async {
+    try {
+      final connections = await context.read<SynqState>().api.getConnections();
+      if (!mounted) return;
+      if (connections.isEmpty) {
+        _showError(context, 'Connect with a student before inviting them.');
+        return;
+      }
+      String? selectedId;
+      final invite = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('Invite a connection'),
+            content: DropdownButtonFormField<String>(
+              initialValue: selectedId,
+              items: [
+                for (final value in connections)
+                  DropdownMenuItem(
+                    value: _text((value as Map<String, dynamic>)['id']),
+                    child: Text(_text(value['full_name'], 'Student')),
+                  ),
+              ],
+              onChanged: (value) => update(() => selectedId = value),
+              decoration: const InputDecoration(labelText: 'Student'),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+              FilledButton(onPressed: selectedId == null ? null : () => Navigator.pop(context, true), child: const Text('Invite')),
+            ],
+          ),
+        ),
+      );
+      if (invite != true || selectedId == null) return;
+      await context.read<SynqState>().api.inviteToStudyGroup(_text(widget.group['id']), selectedId!);
+      if (mounted) _showError(context, 'Invitation sent.');
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(_text(widget.group['name'], 'Study group')),
+        content: SizedBox(
+          width: 620,
+          height: MediaQuery.sizeOf(context).height * 0.62,
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${_text(widget.group['subject'])} · ${_text(widget.group['description'])}'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Expanded(child: _SectionHeading(title: 'Members')),
+                        TextButton.icon(onPressed: _invite, icon: const Icon(Icons.person_add_alt_1), label: const Text('Invite')),
+                      ],
+                    ),
+                    SizedBox(
+                      height: 110,
+                      child: FutureBuilder<List<dynamic>>(
+                        future: _members,
+                        builder: (context, snapshot) {
+                          if (snapshot.hasError) return Text('Could not load members: ${snapshot.error}');
+                          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                          return ListView(
+                            children: [
+                              for (final member in snapshot.data!)
+                                ListTile(
+                                  dense: true,
+                                  title: Text(_text((member as Map<String, dynamic>)['full_name'], 'Student')),
+                                  subtitle: Text('${_text(member['course'])} · ${_text(member['member_role'])}'),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                    const Divider(),
+                    const _SectionHeading(title: 'Group messages'),
+                    Expanded(
+                      child: FutureBuilder<List<dynamic>>(
+                        future: _messages,
+                        builder: (context, snapshot) {
+                          if (snapshot.hasError) return Text('Could not load group messages: ${snapshot.error}');
+                          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                          if (snapshot.data!.isEmpty) return const Center(child: Text('No group messages yet.'));
+                          return ListView(
+                            children: [
+                              for (final row in snapshot.data!)
+                                ListTile(
+                                  dense: true,
+                                  title: Text(_text((row as Map<String, dynamic>)['body'])),
+                                  subtitle: Text('${_text(row['sender_name'])} · ${_formatDate(row['created_at'])}'),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                    if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: _message, minLines: 1, maxLines: 3, decoration: const InputDecoration(labelText: 'Share study information'))),
+                        IconButton.filled(onPressed: _sending ? null : _send, tooltip: 'Send group message', icon: const Icon(Icons.send)),
+                      ],
+                    ),
+                  ],
+                ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+      );
+}
+
+class _ChallengesTab extends StatefulWidget {
+  const _ChallengesTab({required this.onStartChallenge});
+  final void Function(String id, String quizId) onStartChallenge;
+
+  @override
+  State<_ChallengesTab> createState() => _ChallengesTabState();
+}
+
+class _ChallengesTabState extends State<_ChallengesTab> {
+  late Future<List<dynamic>> _challenges;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  void _reload() => _challenges = context.read<SynqState>().api.getChallenges();
+
+  Future<void> _create() async {
+    try {
+      final api = context.read<SynqState>().api;
+      final values = await Future.wait([api.getConnections(), api.getQuizzes()]);
+      if (!mounted) return;
+      final connections = values[0] as List<dynamic>;
+      final quizzes = (values[1] as List<dynamic>)
+            .where((q) => _isTrue((q as Map<String, dynamic>)['published'] ?? false))
+          .toList();
+      if (connections.isEmpty || quizzes.isEmpty) {
+        _showError(context, connections.isEmpty ? 'Connect with a student before challenging them.' : 'No published quizzes are available.');
+        return;
+      }
+      String? studentId;
+      String? quizId;
+      final created = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('Challenge a connection'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: studentId,
+                  items: [
+                    for (final row in connections)
+                      DropdownMenuItem(value: _text((row as Map<String, dynamic>)['id']), child: Text(_text(row['full_name'], 'Student'))),
+                  ],
+                  onChanged: (value) => update(() => studentId = value),
+                  decoration: const InputDecoration(labelText: 'Connection'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: quizId,
+                  items: [
+                    for (final row in quizzes)
+                      DropdownMenuItem(value: _text((row as Map<String, dynamic>)['id']), child: Text(_text(row['title'], 'Quiz'))),
+                  ],
+                  onChanged: (value) => update(() => quizId = value),
+                  decoration: const InputDecoration(labelText: 'Published quiz'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+              FilledButton(onPressed: studentId == null || quizId == null ? null : () => Navigator.pop(context, true), child: const Text('Send challenge')),
+            ],
+          ),
+        ),
+      );
+      if (created != true || studentId == null || quizId == null) return;
+      await api.createChallenge(studentId: studentId!, quizId: quizId!);
+      if (mounted) setState(_reload);
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    }
+  }
+
+  Future<void> _respond(String id, String status) async {
+    try {
+      await context.read<SynqState>().api.respondChallenge(id, status ?? '');
+      if (mounted) setState(_reload);
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<SynqState>();
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 16 : 28),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(child: Text('Quiz challenges', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))),
+                  FilledButton.icon(onPressed: _create, icon: const Icon(Icons.sports_esports_outlined), label: const Text('Challenge')),
+                ],
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('Winner: higher score; ties on score go to the faster completion. Equal score and time is a draw.', style: TextStyle(color: SynqTheme.slate)),
+              ),
+              FutureBuilder<List<dynamic>>(
+                future: _challenges,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+                  if (snapshot.hasError) return _LoadError(message: 'Could not load challenges: ${snapshot.error}', onRetry: () => setState(_reload));
+                  final rows = snapshot.data ?? [];
+                  if (rows.isEmpty) return const _EmptyState(title: 'No quiz challenges', message: 'Challenge a connected student to a published quiz.');
+                  return Column(
+                    children: [
+                      for (final item in rows)
+                        _ChallengeTile(
+                          challenge: item as Map<String, dynamic>,
+                          currentStudentId: state.studentId ?? '',
+                          onAccept: () => _respond(_text((item as Map<String, dynamic>)['id']), 'accepted'),
+                          onDecline: () => _respond(_text((item as Map<String, dynamic>)['id']), 'declined'),
+                          onStart: () => widget.onStartChallenge(
+                            _text((item as Map<String, dynamic>)['id']),
+                            _text(item['quiz_id']),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChallengeTile extends StatelessWidget {
+  const _ChallengeTile({required this.challenge, required this.currentStudentId, required this.onAccept, required this.onDecline, required this.onStart});
+  final Map<String, dynamic> challenge;
+  final String currentStudentId;
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final inviter = challenge['inviter_id'] == currentStudentId;
+    final opponent = _text(inviter ? challenge['invitee_name'] : challenge['inviter_name']);
+    final status = _text(challenge['status']);
+    final winner = _text(challenge['winner_id']);
+    final result = status != 'completed'
+        ? status
+        : _isTrue(challenge['is_tie'])
+            ? 'Tie'
+            : winner == currentStudentId
+                ? 'You won'
+                : winner.isEmpty
+                    ? 'Result unavailable'
+                    : '$opponent won';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_text(challenge['quiz_title'], 'Quiz'), style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text('vs $opponent · ${_text(challenge['subject'])} · $result'),
+            if (status == 'completed')
+              Text('Scores ${challenge['inviter_score'] ?? '—'} / ${challenge['invitee_score'] ?? '—'} · ${_elapsed(challenge['inviter_elapsed_ms'])} / ${_elapsed(challenge['invitee_elapsed_ms'])}'),
+            if (status == 'pending' && !inviter)
+              Wrap(
+                spacing: 8,
+                children: [
+                  FilledButton(onPressed: onAccept, child: const Text('Accept')),
+                  OutlinedButton(onPressed: onDecline, child: const Text('Decline')),
+                ],
+              ),
+            if (status == 'accepted')
+              Align(alignment: Alignment.centerRight, child: FilledButton(onPressed: onStart, child: const Text('Start challenge'))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _elapsed(dynamic value) {
+    if (value is! num) return '—';
+    return '${(value / 1000).toStringAsFixed(1)}s';
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title, this.count});
+  final String title;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+            if (count != null) Text('$count', style: const TextStyle(color: SynqTheme.slate)),
+          ],
+        ),
+      );
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.title, required this.message});
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 12),
+        child: Column(
+          children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: SynqTheme.slate)),
+          ],
+        ),
+      );
+}
+
+class _LoadError extends StatelessWidget {
+  const _LoadError({required this.message, required this.onRetry});
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Text(message),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh), label: const Text('Retry')),
+          ],
+        ),
+      );
+}

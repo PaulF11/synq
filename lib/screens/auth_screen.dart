@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -84,12 +85,13 @@ class _AuthScreenState extends State<AuthScreen>
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Colors.red),
                       ),
-                    TextButton(
-                      onPressed: () {
-                        state.signIn();
-                      },
-                      child: const Text('Continue in demo mode'),
-                    ),
+                    if (!kReleaseMode)
+                      TextButton(
+                        onPressed: () {
+                          state.signIn();
+                        },
+                        child: const Text('Continue in demo mode'),
+                      ),
                   ],
                 ),
               ),
@@ -119,7 +121,7 @@ class _AuthScreenState extends State<AuthScreen>
           const SizedBox(height: 24),
           FilledButton(
             onPressed: busy ? null : _login,
-            child: const Text('Login'),
+            child: Text(busy ? 'Signing in…' : 'Login'),
           ),
           TextButton(
             onPressed: busy ? null : _forgotPassword,
@@ -141,7 +143,10 @@ class _AuthScreenState extends State<AuthScreen>
           TextField(controller: registerPassword, obscureText: true, decoration: const InputDecoration(labelText: 'Password (8+ characters)')),
           TextField(controller: registerProgram, decoration: const InputDecoration(labelText: 'Program (optional)')),
           const SizedBox(height: 16),
-          FilledButton(onPressed: busy ? null : _register, child: const Text('Create account')),
+          FilledButton(
+            onPressed: busy ? null : _register,
+            child: Text(busy ? 'Creating account…' : 'Create account'),
+          ),
         ],
       ),
     );
@@ -173,7 +178,7 @@ class _AuthScreenState extends State<AuthScreen>
     }
     setState(() => busy = true);
     final result = await context.read<SynqState>().forgotPassword(loginEmail.text.trim());
-    setState(() => busy = false);
+    if (mounted) setState(() => busy = false);
     if (!mounted || result == null) return;
     await showDialog<void>(
       context: context,

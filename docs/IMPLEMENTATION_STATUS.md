@@ -29,7 +29,9 @@ Status labels:
 - Dashboard widget test at 1440×1200: COMPLETED AND TESTED
 - Android application ID: IMPLEMENTED BUT NOT FULLY TESTED
 - Flutter startup error handling and login/demo fallback: IMPLEMENTED BUT NOT FULLY TESTED
-- Aiven-ready Express authentication and `synq_` MySQL migration: IMPLEMENTED BUT NOT FULLY TESTED
+- Aiven-ready Express authentication and `synq_` MySQL migration: COMPLETED AND TESTED
+- Live Aiven MySQL authentication, verified TLS, and runtime permissions: COMPLETED AND TESTED
+- Live Aiven registration, login, profile/session persistence, and exercised database modules: COMPLETED AND TESTED
 - Account/profile view and edit flow: COMPLETED AND TESTED
 - Local demo profile persistence and photo storage: COMPLETED AND TESTED
 - Profile validation and cancel/save behavior: COMPLETED AND TESTED
@@ -41,12 +43,11 @@ Status labels:
 
 ## Not verified
 
-- Live Aiven MySQL authentication and data: BLOCKED BY MISSING CREDENTIALS OR TOOLS
 - Camera QR scanning: NOT IMPLEMENTED
 - Full quiz creation and scoring: PARTIALLY IMPLEMENTED
 - Full 31-screen implementation: PARTIALLY IMPLEMENTED
 - Release Play Store signing: NOT IMPLEMENTED
 - Physical Android device testing: NOT IMPLEMENTED
-- Live Aiven profile/password/MySQL operations: BLOCKED BY MISSING CREDENTIALS OR TOOLS
+- Live Aiven password change/reset operations: IMPLEMENTED BUT NOT FULLY TESTED
 - Server-backed profile photo upload: NOT IMPLEMENTED
 - Camera QR scanning on a physical device: NOT IMPLEMENTED

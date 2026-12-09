@@ -9,6 +9,47 @@ process.env.CORS_ORIGIN = 'http://localhost';
 test('health reports unavailable database without credentials', async () => {
   const response = await request(createApp(null)).get('/api/health');
   assert.equal(response.status, 503);
+  assert.equal(response.body.backend, 'ok');
+  assert.deepEqual(response.body.database, {
+    connection: 'not_configured',
+    query: 'not_run',
+  });
+  assert.equal(response.body.liveDatabase, false);
+});
+
+test('health reports successful database connection and query', async () => {
+  const pool = {
+    getConnection: async () => ({
+      execute: async (sql) => {
+        assert.equal(sql, 'SELECT 1');
+      },
+      release: () => {},
+    }),
+  };
+  const response = await request(createApp(pool)).get('/api/health');
+
+  assert.equal(response.status, 200);
+  assert.equal(response.body.backend, 'ok');
+  assert.deepEqual(response.body.database, { connection: 'ok', query: 'ok' });
+  assert.equal(response.body.liveDatabase, true);
+});
+
+test('health distinguishes a connected database with a failed query', async () => {
+  const pool = {
+    getConnection: async () => ({
+      execute: async () => {
+        const error = new Error('Query failed');
+        error.code = 'ER_PARSE_ERROR';
+        throw error;
+      },
+      release: () => {},
+    }),
+  };
+  const response = await request(createApp(pool)).get('/api/health');
+
+  assert.equal(response.status, 503);
+  assert.equal(response.body.backend, 'ok');
+  assert.deepEqual(response.body.database, { connection: 'ok', query: 'failed' });
   assert.equal(response.body.liveDatabase, false);
 });
 

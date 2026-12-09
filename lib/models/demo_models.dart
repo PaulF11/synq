@@ -55,10 +55,12 @@ class StudyMaterial {
     this.description,
     this.id,
     this.uploaderId,
+    this.fileExtension,
   });
 
   final String? id;
   final String? uploaderId;
+  final String? fileExtension;
   final String title;
   final String? description;
   final String subject;

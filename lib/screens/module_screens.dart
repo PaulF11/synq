@@ -3,9 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../models/demo_models.dart';
 import '../models/quiz_content.dart';
@@ -41,6 +39,27 @@ class _QuizPlayerQuestion {
   final String? explanation;
 }
 
+Widget? _liveDataStatus(BuildContext context, SynqState state) {
+  if (state.liveDataLoading) {
+    return const Center(child: CircularProgressIndicator());
+  }
+  final error = state.liveDataError;
+  if (error == null) return null;
+  return Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Could not load live data: $error'),
+        const SizedBox(height: 12),
+        OutlinedButton(
+          onPressed: state.refreshLiveData,
+          child: const Text('Retry'),
+        ),
+      ],
+    ),
+  );
+}
+
 class QuizzesScreen extends StatefulWidget {
   const QuizzesScreen({super.key});
 
@@ -56,6 +75,8 @@ class _QuizzesScreenState extends State<QuizzesScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<SynqState>();
+    final liveStatus = state.demoMode ? null : _liveDataStatus(context, state);
+    if (liveStatus != null) return liveStatus;
     final quizzes = state.quizzes.where((quiz) {
       final query = searchQuery.toLowerCase();
       final matchesText =
@@ -170,7 +191,11 @@ class _QuizzesScreenState extends State<QuizzesScreen> {
           ),
           const SizedBox(height: 24),
           if (quizzes.isEmpty)
-            const Text('No matching quizzes are available.')
+            Text(
+              state.quizzes.isEmpty
+                  ? 'No quizzes have been published yet.'
+                  : 'No matching quizzes are available.',
+            )
           else
             GridView.builder(
               shrinkWrap: true,
@@ -373,8 +398,27 @@ class _QuizzesScreenState extends State<QuizzesScreen> {
         await _showQuizPlayer(
           quiz,
           playerQuestions,
-          liveSubmit: (selectedAnswers) async {
+          liveSubmit: (selectedAnswers, elapsedMs) async {
             final attemptKey = _newAttemptKey();
+            final challengeId = state.pendingChallengeId;
+            if (challengeId != null && state.pendingChallengeQuizId == quiz.id) {
+              final result = await state.api.submitChallenge(
+                challengeId: challengeId,
+                attemptKey: attemptKey,
+                elapsedMs: elapsedMs,
+                answers: [
+                  for (var index = 0; index < playerQuestions.length; index++)
+                    {
+                      'questionId': playerQuestions[index].id,
+                      'selectedOption': selectedAnswers[index],
+                    },
+                ],
+              );
+              state.pendingChallengeId = null;
+              state.pendingChallengeQuizId = null;
+              await state.refreshLiveData();
+              return result;
+            }
             final result = await state.api.submitQuizAttempt(quiz.id!, {
               'attemptKey': attemptKey,
               'answers': [
@@ -435,21 +479,23 @@ class _QuizzesScreenState extends State<QuizzesScreen> {
   Future<void> _showQuizPlayer(
     QuizSummary quiz,
     List<_QuizPlayerQuestion> questions, {
-    Future<Map<String, dynamic>> Function(List<int?> selectedAnswers)?
-    liveSubmit,
+    Future<Map<String, dynamic>> Function(
+      List<int?> selectedAnswers,
+      int elapsedMs,
+    )? liveSubmit,
   }) async {
+    var stage = 0;
+    var questionIndex = 0;
+    final stopwatch = Stopwatch();
+    final selectedAnswers = List<int?>.filled(questions.length, null);
+    Map<String, dynamic>? result;
+    bool submitting = false;
+    String? submitError;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => StatefulBuilder(
         builder: (_, setDialogState) {
-          var stage = 0;
-          var questionIndex = 0;
-          final selectedAnswers = List<int?>.filled(questions.length, null);
-          Map<String, dynamic>? result;
-          bool submitting = false;
-          String? submitError;
-
           Future<void> submit() async {
             if (selectedAnswers.any((answer) => answer == null)) {
               setDialogState(
@@ -484,7 +530,11 @@ class _QuizzesScreenState extends State<QuizzesScreen> {
             });
             try {
               if (liveSubmit != null) {
-                result = await liveSubmit(selectedAnswers);
+                stopwatch.stop();
+                result = await liveSubmit(
+                  selectedAnswers,
+                  stopwatch.elapsedMilliseconds,
+                );
               } else {
                 var correct = 0;
                 final reviews = <Map<String, dynamic>>[];
@@ -730,6 +780,9 @@ class _QuizzesScreenState extends State<QuizzesScreen> {
                     ),
                     FilledButton(
                       onPressed: () => setDialogState(() {
+                        stopwatch
+                          ..reset()
+                          ..start();
                         stage = 1;
                         questionIndex = 0;
                       }),
@@ -968,6 +1021,8 @@ class _DiscussionsScreenState extends State<DiscussionsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<SynqState>();
+    final liveStatus = state.demoMode ? null : _liveDataStatus(context, state);
+    if (liveStatus != null) return liveStatus;
     final posts = state.discussions;
     return SingleChildScrollView(
       padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 20 : 36),
@@ -989,8 +1044,11 @@ class _DiscussionsScreenState extends State<DiscussionsScreen> {
             ],
           ),
           const SizedBox(height: 24),
-          for (final post in posts)
-            Card(
+          if (posts.isEmpty)
+            const Text('No questions have been posted yet.')
+          else
+            for (final post in posts)
+              Card(
               margin: const EdgeInsets.only(bottom: 12),
               child: ListTile(
                 contentPadding: const EdgeInsets.all(20),
@@ -1569,8 +1627,14 @@ class _StudyMaterialsScreenState extends State<StudyMaterialsScreen> {
       final bytes = await context.read<SynqState>().api.downloadMaterial(
         material.id!,
       );
+      final extension = material.fileExtension;
+      final title = material.title.trim();
+      final fileName = extension == null || extension.isEmpty ||
+              title.toLowerCase().endsWith('.$extension')
+          ? title
+          : '$title.$extension';
       final savedFile = await FilePicker.saveFile(
-        fileName: material.title,
+        fileName: fileName,
         bytes: bytes,
         dialogTitle: 'Save study material',
       );
@@ -1587,6 +1651,104 @@ class _StudyMaterialsScreenState extends State<StudyMaterialsScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Download failed: $error')));
+    }
+  }
+
+  Future<void> _share(BuildContext context, StudyMaterial material) async {
+    if (material.id == null) return;
+    try {
+      final api = context.read<SynqState>().api;
+      final values = await Future.wait([api.getConnections(), api.getStudyGroups()]);
+      if (!context.mounted) return;
+      final connections = values[0];
+      final groups = values[1];
+      final selectedStudents = <String>{};
+      final selectedGroups = <String>{};
+      var visibility = 'groups';
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Share study material'),
+            content: SizedBox(
+              width: 520,
+              height: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: visibility,
+                      decoration: const InputDecoration(labelText: 'Visibility'),
+                      items: const [
+                        DropdownMenuItem(value: 'groups', child: Text('Shared groups and selected connections')),
+                        DropdownMenuItem(value: 'public', child: Text('Public to registered students')),
+                      ],
+                      onChanged: (value) => setDialogState(() => visibility = value ?? 'groups'),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text('Connected students', style: TextStyle(fontWeight: FontWeight.w700)),
+                    if (connections.isEmpty)
+                      const Text('No connections available.'),
+                    for (final row in connections)
+                      CheckboxListTile(
+                        value: selectedStudents.contains(row['id'] as String? ?? ''),
+                        title: Text(row['full_name'] as String? ?? 'Student'),
+                        onChanged: (checked) => setDialogState(() {
+                          final id = row['id'] as String? ?? '';
+                          if (checked == true) {
+                            selectedStudents.add(id);
+                          } else {
+                            selectedStudents.remove(id);
+                          }
+                        }),
+                      ),
+                    const SizedBox(height: 12),
+                    const Text('Study groups', style: TextStyle(fontWeight: FontWeight.w700)),
+                    if (groups.isEmpty)
+                      const Text('No groups available.'),
+                    for (final row in groups)
+                      CheckboxListTile(
+                        value: selectedGroups.contains(row['id'] as String? ?? ''),
+                        title: Text(row['name'] as String? ?? 'Study group'),
+                        onChanged: (checked) => setDialogState(() {
+                          final id = row['id'] as String? ?? '';
+                          if (checked == true) {
+                            selectedGroups.add(id);
+                          } else {
+                            selectedGroups.remove(id);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Save sharing')),
+          ],
+          ),
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+      await api.shareMaterial(
+        materialId: material.id!,
+        visibility: visibility,
+        studentIds: selectedStudents.toList(),
+        groupIds: selectedGroups.toList(),
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Material sharing updated.')),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update sharing: $error')),
+        );
+      }
     }
   }
 
@@ -1751,6 +1913,8 @@ class _StudyMaterialsScreenState extends State<StudyMaterialsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<SynqState>();
+    final liveStatus = state.demoMode ? null : _liveDataStatus(context, state);
+    if (liveStatus != null) return liveStatus;
     final query = _query.toLowerCase().trim();
     final materials = state.materials.where((material) {
       return material.title.toLowerCase().contains(query) ||
@@ -1824,6 +1988,13 @@ class _StudyMaterialsScreenState extends State<StudyMaterialsScreen> {
                           : () => _download(context, material),
                       icon: const Icon(Icons.download_outlined),
                     ),
+                    if (material.id != null &&
+                        material.uploaderId == state.studentId)
+                      IconButton(
+                        tooltip: 'Share',
+                        onPressed: () => _share(context, material),
+                        icon: const Icon(Icons.share_outlined),
+                      ),
                     if (material.id != null &&
                         material.uploaderId == state.studentId)
                       IconButton(
@@ -1914,7 +2085,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<SynqState>();
-    final qrIdentifier = state.qrIdentifier;
     return SingleChildScrollView(
       padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 20 : 36),
       child: Column(
@@ -1926,52 +2096,16 @@ class _FriendsScreenState extends State<FriendsScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Connect only by QR. Public leaderboard students are not friend suggestions.',
+            'Discover students in Collaboration and connect through shared academic interests.',
             style: TextStyle(color: SynqTheme.slate),
           ),
           const SizedBox(height: 24),
-          Center(
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  children: [
-                    const Text(
-                      'Your friend QR',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: 220,
-                      height: 220,
-                      child: QrImageView(
-                        data: qrIdentifier == 'demo'
-                            ? 'SYNQ://student/demo'
-                            : 'SYNQ://student/$qrIdentifier',
-                        backgroundColor: Colors.white,
-                        padding: EdgeInsets.zero,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: state.demoMode
-                          ? null
-                          : () => showModalBottomSheet<void>(
-                              context: context,
-                              isScrollControlled: true,
-                              builder: (_) => const SizedBox(
-                                height: 560,
-                                child: _QrScannerSheet(),
-                              ),
-                            ),
-                      icon: const Icon(Icons.qr_code_scanner),
-                      label: const Text('Scan friend QR'),
-                    ),
-                  ],
-                ),
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Use Collaboration to discover students and send connection requests.',
+                textAlign: TextAlign.center,
               ),
             ),
           ),
@@ -2006,7 +2140,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                     _FriendSection(
                       title: 'Your friends',
                       emptyMessage:
-                          'No friends yet. Scan a student QR code to connect.',
+                          'No connections yet. Discover students to connect.',
                       items: friends,
                       onRemove: (student) {
                         final id = student['id'] as String?;
@@ -2127,99 +2261,6 @@ class _FriendSection extends StatelessWidget {
             ),
       ],
     );
-  }
-}
-
-class _QrScannerSheet extends StatefulWidget {
-  const _QrScannerSheet();
-
-  @override
-  State<_QrScannerSheet> createState() => _QrScannerSheetState();
-}
-
-class _QrScannerSheetState extends State<_QrScannerSheet> {
-  final controller = MobileScannerController();
-  bool handled = false;
-  String? error;
-
-  @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text(
-            'Scan a SYNQ student QR code',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-        ),
-        Expanded(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              MobileScanner(
-                controller: controller,
-                onDetect: (capture) => _handleCapture(capture),
-                onDetectError: (error, _) {
-                  if (mounted) {
-                    setState(() => this.error = 'Camera unavailable: $error');
-                  }
-                },
-              ),
-              if (error != null)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Container(
-                    margin: const EdgeInsets.all(16),
-                    padding: const EdgeInsets.all(12),
-                    color: Colors.black87,
-                    child: Text(
-                      error!,
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _handleCapture(BarcodeCapture capture) async {
-    if (handled) return;
-    final raw = capture.barcodes.isEmpty
-        ? null
-        : capture.barcodes.first.rawValue;
-    if (raw == null) return;
-    final identifier = raw.startsWith('SYNQ://student/')
-        ? raw.substring('SYNQ://student/'.length)
-        : raw;
-    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(identifier)) {
-      setState(() => error = 'That is not a SYNQ student QR code.');
-      return;
-    }
-    handled = true;
-    try {
-      await context.read<SynqState>().api.createFriendRequest(identifier);
-      if (!mounted) return;
-      Navigator.pop(context);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Friend request sent.')));
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        handled = false;
-        this.error = 'Friend request failed: $error';
-      });
-    }
   }
 }
 
@@ -2499,6 +2540,15 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   }
 }
 
+List<String> _parseProfileTags(String value) {
+  final unique = <String, String>{};
+  for (final item in value.split(',')) {
+    final trimmed = item.trim();
+    if (trimmed.isNotEmpty) unique.putIfAbsent(trimmed.toLowerCase(), () => trimmed);
+  }
+  return unique.values.toList();
+}
+
 typedef ProfileAvatarPicker = Future<List<PlatformFile>> Function();
 
 class ProfileScreen extends StatefulWidget {
@@ -2515,6 +2565,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final fullName = TextEditingController();
   final username = TextEditingController();
   final program = TextEditingController();
+  final university = TextEditingController();
+  final yearLevel = TextEditingController();
+  final subjects = TextEditingController();
+  final skills = TextEditingController();
+  final interests = TextEditingController();
   String email = '';
   String? draftAvatarData;
   String? error;
@@ -2534,6 +2589,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     fullName.dispose();
     username.dispose();
     program.dispose();
+    university.dispose();
+    yearLevel.dispose();
+    subjects.dispose();
+    skills.dispose();
+    interests.dispose();
     super.dispose();
   }
 
@@ -2543,16 +2603,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (state.demoMode) {
         await state.loadDemoProfile();
       } else {
-        final profile = await state.api.me();
-        state.userName = profile['fullName'] as String? ?? state.userName;
-        state.userEmail = profile['email'] as String? ?? state.userEmail;
-        state.userUsername = profile['username'] as String? ?? '';
-        state.userProgram = profile['program'] as String? ?? '';
-        state.studentId = profile['id'] as String? ?? state.studentId;
-        state.qrIdentifier =
-            profile['qrIdentifier'] as String? ?? state.qrIdentifier;
-        state.avatarUrl = profile['avatarUrl'] as String?;
-        await state.loadLocalAvatar();
+        await state.loadProfile();
       }
     } catch (loadError) {
       error = 'Could not load your profile: $loadError';
@@ -2561,6 +2612,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         fullName.text = state.userName;
         username.text = state.userUsername;
         program.text = state.userProgram;
+        university.text = state.userUniversity;
+        yearLevel.text = state.userYearLevel;
+        subjects.text = state.userSubjects.join(', ');
+        skills.text = state.userSkills.join(', ');
+        interests.text = state.userInterests.join(', ');
         email = state.userEmail;
         setState(() => loading = false);
       }
@@ -2571,6 +2627,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     fullName.text = state.userName;
     username.text = state.userUsername;
     program.text = state.userProgram;
+    university.text = state.userUniversity;
+    yearLevel.text = state.userYearLevel;
+    subjects.text = state.userSubjects.join(', ');
+    skills.text = state.userSkills.join(', ');
+    interests.text = state.userInterests.join(', ');
     setState(() {
       editing = true;
       error = null;
@@ -2639,6 +2700,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         fullName: fullName.text.trim(),
         username: username.text.trim(),
         program: program.text.trim(),
+        university: university.text.trim(),
+        yearLevel: yearLevel.text.trim(),
+        subjects: _parseProfileTags(subjects.text),
+        skills: _parseProfileTags(skills.text),
+        interests: _parseProfileTags(interests.text),
         avatarImageData: draftAvatarData,
         clearAvatar: clearAvatar,
       );
@@ -2750,6 +2816,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                 ],
+                if (state.userUniversity.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    state.userUniversity,
+                    style: const TextStyle(
+                      color: SynqTheme.slate,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -2782,7 +2858,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _detail('Full name', state.userName),
               _detail('Email', email),
               _detail('Username', state.userUsername),
-              _detail('Program', state.userProgram),
+              _detail('Course', state.userProgram),
+              _detail('University', state.userUniversity),
+              _detail('Year level', state.userYearLevel),
+              _detail('Subjects', state.userSubjects.join(', ')),
+              _detail('Skills', state.userSkills.join(', ')),
+              _detail('Interests', state.userInterests.join(', ')),
               if (state.studentId != null)
                 _detail('Student ID', state.studentId!),
             ],
@@ -2906,10 +2987,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
             TextFormField(
               controller: program,
               maxLength: 120,
-              decoration: const InputDecoration(labelText: 'Program'),
+              decoration: const InputDecoration(
+                labelText: 'Course or program',
+              ),
               validator: (value) => (value?.trim().length ?? 0) > 120
                   ? 'Program must be 120 characters or fewer.'
                   : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: university,
+              maxLength: 180,
+              decoration: const InputDecoration(labelText: 'University or college'),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: yearLevel,
+              maxLength: 60,
+              decoration: const InputDecoration(labelText: 'Year level'),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: subjects,
+              maxLength: 500,
+              decoration: const InputDecoration(
+                labelText: 'Subjects',
+                helperText: 'Separate entries with commas.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: skills,
+              maxLength: 500,
+              decoration: const InputDecoration(
+                labelText: 'Technical skills',
+                helperText: 'Separate entries with commas.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: interests,
+              maxLength: 500,
+              decoration: const InputDecoration(
+                labelText: 'Academic interests',
+                helperText: 'Separate entries with commas.',
+              ),
             ),
             if (error != null) ...[const SizedBox(height: 8), _errorMessage()],
             const SizedBox(height: 8),

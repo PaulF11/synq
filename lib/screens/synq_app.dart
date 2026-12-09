@@ -6,6 +6,7 @@ import '../theme/synq_theme.dart';
 import '../widgets/synq_shell.dart';
 import 'dashboard_screen.dart';
 import 'module_screens.dart';
+import 'collaboration_screens.dart';
 import 'auth_screen.dart';
 
 class SynqApp extends StatelessWidget {
@@ -38,7 +39,7 @@ class _SynqHome extends StatelessWidget {
       'Quizzes': const QuizzesScreen(),
       'Discussions': const DiscussionsScreen(),
       'Study materials': const StudyMaterialsScreen(),
-      'Friends': const FriendsScreen(),
+      'Collaboration': const CollaborationScreen(),
       'Progress': const ProgressScreen(),
       'Leaderboard': const LeaderboardScreen(),
       'Account': const ProfileScreen(),

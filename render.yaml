@@ -1,0 +1,34 @@
+# Deployment is blocked until study-material uploads use durable storage.
+# This service writes files under backend/uploads; Render Free loses local files
+# on restarts, deploys, and spin-downs, and Free plans cannot attach persistent disks.
+services:
+  - type: web
+    name: synq-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_NAME
+        value: defaultdb
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_SSL
+        value: true
+      - key: DB_SSL_CA_PATH
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false

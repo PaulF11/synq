@@ -23,13 +23,37 @@ class SynqApi {
   );
 
   static String get baseUrl {
-    if (_configuredBaseUrl.isNotEmpty) return _configuredBaseUrl;
+    if (_configuredBaseUrl.isNotEmpty) {
+      final uri = Uri.tryParse(_configuredBaseUrl);
+      if (uri == null || !uri.hasAuthority) {
+        throw StateError('SYNQ_API_URL must be an absolute backend URL.');
+      }
+      final host = uri.host.toLowerCase();
+      if (kReleaseMode &&
+          (uri.scheme != 'https' ||
+              host == 'localhost' ||
+              host == '127.0.0.1' ||
+              host == '::1' ||
+              host == '10.0.2.2')) {
+        throw StateError(
+          'SYNQ_API_URL must be a public HTTPS backend URL in release builds.',
+        );
+      }
+      return _configuredBaseUrl;
+    }
+    if (kReleaseMode) {
+      throw StateError(
+        'Set SYNQ_API_URL to the public backend URL before building a release.',
+      );
+    }
     if (kIsWeb) {
       final host = Uri.base.host;
       if (host == 'localhost' || host == '127.0.0.1') {
         return 'http://localhost:3000';
       }
-      return Uri.base.origin;
+      throw StateError(
+        'Set SYNQ_API_URL when running the web app outside localhost.',
+      );
     }
     if (defaultTargetPlatform == TargetPlatform.android) {
       return 'http://10.0.2.2:3000';
@@ -150,24 +174,147 @@ class SynqApi {
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> shareMaterial({
+    required String materialId,
+    required String visibility,
+    required List<String> studentIds,
+    required List<String> groupIds,
+  }) => _putMap('/api/study-materials/$materialId/share', {
+    'visibility': visibility,
+    'studentIds': studentIds,
+    'groupIds': groupIds,
+  });
+
   Future<void> deleteMaterial(String id) => _delete('/api/study-materials/$id');
 
+  Future<Map<String, dynamic>> discoverStudents({
+    String query = '',
+    String university = '',
+    String course = '',
+    String yearLevel = '',
+    String subject = '',
+    String skill = '',
+    String interest = '',
+    int limit = 20,
+    int offset = 0,
+  }) {
+    final queryString = Uri(queryParameters: {
+      if (query.trim().isNotEmpty) 'q': query.trim(),
+      if (university.trim().isNotEmpty) 'university': university.trim(),
+      if (course.trim().isNotEmpty) 'course': course.trim(),
+      if (yearLevel.trim().isNotEmpty) 'yearLevel': yearLevel.trim(),
+      if (subject.trim().isNotEmpty) 'subject': subject.trim(),
+      if (skill.trim().isNotEmpty) 'skill': skill.trim(),
+      if (interest.trim().isNotEmpty) 'interest': interest.trim(),
+      'limit': '$limit',
+      'offset': '$offset',
+    }).query;
+    return _getMap('/api/students?$queryString');
+  }
+
+  Future<Map<String, dynamic>> getStudentProfile(String studentId) =>
+      _get('/api/students/$studentId');
+
   Future<Map<String, dynamic>> getFriends() async {
-    final friends = await _getList('/api/friends');
-    final requests = await _getMap('/api/friends/requests');
+    final friends = await getConnections();
+    final requests = await getConnectionRequests();
     return {'friends': friends, 'requests': requests};
   }
 
-  Future<Map<String, dynamic>> getFriendQr() => _getMap('/api/friends/qr');
-  Future<Map<String, dynamic>> createFriendRequest(String qrIdentifier) =>
-      _postJson('/api/friends/requests', {'qrIdentifier': qrIdentifier});
+  Future<List<dynamic>> getConnections() => _getList('/api/connections');
+  Future<Map<String, dynamic>> getConnectionRequests() =>
+      _getMap('/api/connections/requests');
+  Future<Map<String, dynamic>> sendConnectionRequest(String studentId) =>
+      _postJson('/api/connections/requests', {'studentId': studentId});
   Future<Map<String, dynamic>> respondFriendRequest(
     String requestId,
     String status,
   ) =>
-      _postJson('/api/friends/requests/$requestId/respond', {'status': status});
-  Future<void> removeFriend(String studentId) =>
-      _delete('/api/friends/$studentId');
+      _postJson('/api/connections/requests/$requestId/respond', {'status': status});
+  Future<void> cancelConnectionRequest(String requestId) =>
+      _delete('/api/connections/requests/$requestId');
+  Future<void> removeConnection(String studentId) =>
+      _delete('/api/connections/$studentId');
+  Future<void> removeFriend(String studentId) => removeConnection(studentId);
+
+  Future<List<dynamic>> getConversations() => _getList('/api/messages');
+  Future<Map<String, dynamic>> createConversation(String studentId) =>
+      _postJson('/api/messages', {'studentId': studentId});
+  Future<List<dynamic>> getMessages(String conversationId, {int limit = 50}) =>
+      _getList('/api/messages/$conversationId/messages?limit=$limit');
+  Future<Map<String, dynamic>> sendMessage(
+    String conversationId,
+    String body,
+  ) => _postJson('/api/messages/$conversationId/messages', {'body': body});
+
+  Future<List<dynamic>> getStudyGroups({
+    String query = '',
+    String subject = '',
+    int limit = 30,
+    int offset = 0,
+  }) {
+    final queryString = Uri(queryParameters: {
+      if (query.trim().isNotEmpty) 'q': query.trim(),
+      if (subject.trim().isNotEmpty) 'subject': subject.trim(),
+      'limit': '$limit',
+      'offset': '$offset',
+    }).query;
+    return _getList('/api/study-groups?$queryString');
+  }
+
+  Future<Map<String, dynamic>> createStudyGroup(Map<String, dynamic> body) =>
+      _postJson('/api/study-groups', body);
+  Future<Map<String, dynamic>> getStudyGroup(String groupId) =>
+      _get('/api/study-groups/$groupId');
+  Future<List<dynamic>> getStudyGroupMembers(String groupId) =>
+      _getList('/api/study-groups/$groupId/members');
+  Future<Map<String, dynamic>> joinStudyGroup(String groupId) =>
+      _postJson('/api/study-groups/$groupId/join', {});
+  Future<void> leaveStudyGroup(String groupId) =>
+      _delete('/api/study-groups/$groupId/membership');
+  Future<void> deleteStudyGroup(String groupId) =>
+      _delete('/api/study-groups/$groupId');
+  Future<List<dynamic>> getStudyGroupMessages(String groupId) =>
+      _getList('/api/study-groups/$groupId/messages');
+  Future<Map<String, dynamic>> sendStudyGroupMessage(
+    String groupId,
+    String body,
+  ) => _postJson('/api/study-groups/$groupId/messages', {'body': body});
+  Future<Map<String, dynamic>> inviteToStudyGroup(
+    String groupId,
+    String studentId,
+  ) => _postJson('/api/study-groups/$groupId/invitations', {'studentId': studentId});
+  Future<List<dynamic>> getStudyGroupInvitations() =>
+      _getList('/api/study-groups/invitations');
+  Future<Map<String, dynamic>> respondStudyGroupInvitation(
+    String invitationId,
+    String status,
+  ) => _postJson('/api/study-groups/invitations/$invitationId/respond', {'status': status});
+
+  Future<List<dynamic>> getChallenges() => _getList('/api/challenges');
+  Future<Map<String, dynamic>> createChallenge({
+    required String studentId,
+    required String quizId,
+  }) => _postJson('/api/challenges', {
+    'studentId': studentId,
+    'quizId': quizId,
+  });
+  Future<Map<String, dynamic>> respondChallenge(
+    String challengeId,
+    String status,
+  ) => _postJson('/api/challenges/$challengeId/respond', {'status': status});
+  Future<Map<String, dynamic>> submitChallenge({
+    required String challengeId,
+    required String attemptKey,
+    required int elapsedMs,
+    required List<Map<String, dynamic>> answers,
+  }) => _postJson('/api/challenges/$challengeId/submit', {
+    'attemptKey': attemptKey,
+    'elapsedMs': elapsedMs,
+    'answers': answers,
+  });
+  Future<Map<String, dynamic>> getChallenge(String challengeId) =>
+      _get('/api/challenges/$challengeId');
 
   Future<Map<String, dynamic>> getProgress() => _getMap('/api/progress/me');
   Future<List<dynamic>> getLeaderboard() => _getList('/api/leaderboard');
@@ -181,15 +328,30 @@ class SynqApi {
     String? fullName,
     String? username,
     String? program,
+    String? university,
+    String? yearLevel,
+    List<String>? subjects,
+    List<String>? skills,
+    List<String>? interests,
     String? avatarUrl,
     bool clearUsername = false,
     bool clearProgram = false,
+    bool clearUniversity = false,
+    bool clearYearLevel = false,
+    bool clearSubjects = false,
+    bool clearSkills = false,
+    bool clearInterests = false,
     bool clearAvatar = false,
   }) {
     final body = <String, dynamic>{};
     if (fullName != null) body['fullName'] = fullName;
     if (username != null || clearUsername) body['username'] = username;
     if (program != null || clearProgram) body['program'] = program;
+    if (university != null || clearUniversity) body['university'] = university;
+    if (yearLevel != null || clearYearLevel) body['yearLevel'] = yearLevel;
+    if (subjects != null || clearSubjects) body['subjects'] = subjects;
+    if (skills != null || clearSkills) body['skills'] = skills;
+    if (interests != null || clearInterests) body['interests'] = interests;
     if (avatarUrl != null || clearAvatar) body['avatarUrl'] = avatarUrl;
     return _putMap('/api/profile/me', body);
   }
@@ -287,10 +449,10 @@ class SynqApi {
   Future<http.Response> _send(http.BaseRequest request) async {
     final streamed = await _client
         .send(request)
-        .timeout(const Duration(seconds: 15));
+        .timeout(const Duration(seconds: 30));
     final response = await http.Response.fromStream(
       streamed,
-    ).timeout(const Duration(seconds: 15));
+    ).timeout(const Duration(seconds: 30));
     if (response.statusCode >= 400) {
       try {
         final data = jsonDecode(response.body) as Map<String, dynamic>;

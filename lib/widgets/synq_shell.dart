@@ -40,7 +40,7 @@ class SynqShell extends StatelessWidget {
     'Quizzes': Icons.quiz_outlined,
     'Discussions': Icons.chat_bubble_outline,
     'Study materials': Icons.folder_outlined,
-    'Friends': Icons.people_outline,
+    'Collaboration': Icons.groups_outlined,
     'Progress': Icons.bar_chart_outlined,
     'Leaderboard': Icons.emoji_events_outlined,
     'Account': Icons.person_outline,
@@ -478,7 +478,7 @@ class _MobileBottomNav extends StatelessWidget {
       ('Quizzes', Icons.quiz_outlined),
       ('Discussions', Icons.chat_bubble_outline),
       ('Study materials', Icons.folder_outlined),
-      ('Friends', Icons.more_horiz),
+      ('Collaboration', Icons.groups_outlined),
     ];
     return Container(
       height: 96,

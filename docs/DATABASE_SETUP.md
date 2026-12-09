@@ -25,6 +25,7 @@ Set only the following values:
 ```text
 DB_HOST=synq-paterostechnologicalcollege-f457.e.aivencloud.com
 DB_PORT=27021
+DB_CONNECT_TIMEOUT_MS=10000
 DB_NAME=defaultdb
 DB_SSL=true
 DB_USER=synq_app
@@ -35,6 +36,8 @@ CORS_ORIGIN=http://localhost:8080
 ```
 
 Never put `DB_PASSWORD` or `JWT_SECRET` in Flutter source or commit `backend/.env`.
+The backend defaults `DB_CONNECT_TIMEOUT_MS` to 10000 and requires both `DB_SSL=true`
+and a CA path when the configured host is on Aiven. Certificate verification remains enabled.
 
 ## 2. Create restricted accounts
 

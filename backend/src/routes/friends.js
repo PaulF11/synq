@@ -1,25 +1,29 @@
-const express = require('express');
-const crypto = require('crypto');
-const { z } = require('zod');
-const { requireAuth } = require('../middleware/auth');
+const express = require("express");
+const crypto = require("crypto");
+const { z } = require("zod");
+const { requireAuth } = require("../middleware/auth");
 
 const router = express.Router();
 router.use(requireAuth);
 
-router.get('/qr', (req, res) => {
+router.get("/qr", (req, res) => {
   res.json({ qrIdentifier: req.student.qr_identifier });
 });
 
-router.post('/requests', async (req, res, next) => {
+router.post("/requests", async (req, res, next) => {
   try {
-    const input = z.object({ qrIdentifier: z.string().regex(/^[a-f0-9]{32}$/) }).parse(req.body);
+    const input = z
+      .object({ qrIdentifier: z.string().regex(/^[a-f0-9]{32}$/) })
+      .parse(req.body);
     const [recipientRows] = await req.app.locals.pool.execute(
-      'SELECT id FROM synq_students WHERE qr_identifier=? LIMIT 1',
+      "SELECT id FROM synq_students WHERE qr_identifier=? LIMIT 1",
       [input.qrIdentifier],
     );
-    if (!recipientRows.length) return res.status(404).json({ error: 'No student matches this QR code' });
+    if (!recipientRows.length)
+      return res.status(404).json({ error: "No student matches this QR code" });
     const recipientId = recipientRows[0].id;
-    if (recipientId === req.student.id) return res.status(400).json({ error: 'You cannot add yourself' });
+    if (recipientId === req.student.id)
+      return res.status(400).json({ error: "You cannot add yourself" });
     const id = crypto.randomUUID();
     const connection = await req.app.locals.pool.getConnection();
     try {
@@ -32,15 +36,22 @@ router.post('/requests', async (req, res, next) => {
          SELECT 1 FROM synq_friendships
          WHERE (student_a=? AND student_b=?) OR (student_a=? AND student_b=?)
          LIMIT 1`,
-        [req.student.id, recipientId, recipientId, req.student.id,
+        [
+          req.student.id,
+          recipientId,
+          recipientId,
+          req.student.id,
           req.student.id < recipientId ? req.student.id : recipientId,
           req.student.id < recipientId ? recipientId : req.student.id,
           req.student.id < recipientId ? req.student.id : recipientId,
-          req.student.id < recipientId ? recipientId : req.student.id],
+          req.student.id < recipientId ? recipientId : req.student.id,
+        ],
       );
       if (existingRows.length) {
         await connection.rollback();
-        return res.status(409).json({ error: 'A request or friendship already exists' });
+        return res
+          .status(409)
+          .json({ error: "A request or friendship already exists" });
       }
       await connection.execute(
         `INSERT INTO synq_friend_requests (id, requester_id, recipient_id)
@@ -65,7 +76,7 @@ router.post('/requests', async (req, res, next) => {
   }
 });
 
-router.get('/requests', async (req, res, next) => {
+router.get("/requests", async (req, res, next) => {
   try {
     const [incoming] = await req.app.locals.pool.execute(
       `SELECT r.id, r.status, r.created_at, s.id AS student_id, s.full_name
@@ -85,29 +96,32 @@ router.get('/requests', async (req, res, next) => {
   }
 });
 
-router.post('/requests/:id/respond', async (req, res, next) => {
+router.post("/requests/:id/respond", async (req, res, next) => {
   try {
-    const input = z.object({ status: z.enum(['accepted', 'declined']) }).parse(req.body);
+    const input = z
+      .object({ status: z.enum(["accepted", "declined"]) })
+      .parse(req.body);
     const [requestRows] = await req.app.locals.pool.execute(
       `SELECT requester_id, recipient_id FROM synq_friend_requests
        WHERE id=? AND recipient_id=? AND status='pending'`,
       [req.params.id, req.student.id],
     );
-    if (!requestRows.length) return res.status(404).json({ error: 'Friend request not found' });
+    if (!requestRows.length)
+      return res.status(404).json({ error: "Friend request not found" });
     const connection = await req.app.locals.pool.getConnection();
     try {
       await connection.beginTransaction();
       await connection.execute(
-        'UPDATE synq_friend_requests SET status=? WHERE id=?',
+        "UPDATE synq_friend_requests SET status=? WHERE id=?",
         [input.status, req.params.id],
       );
-      if (input.status === 'accepted') {
+      if (input.status === "accepted") {
         const requesterId = requestRows[0].requester_id;
         const recipientId = requestRows[0].recipient_id;
         const studentA = requesterId < recipientId ? requesterId : recipientId;
         const studentB = requesterId < recipientId ? recipientId : requesterId;
         await connection.execute(
-          'INSERT IGNORE INTO synq_friendships (student_a, student_b) VALUES (?, ?)',
+          "INSERT IGNORE INTO synq_friendships (student_a, student_b) VALUES (?, ?)",
           [studentA, studentB],
         );
         await connection.execute(
@@ -129,7 +143,7 @@ router.post('/requests/:id/respond', async (req, res, next) => {
   }
 });
 
-router.get('/', async (req, res, next) => {
+router.get("/", async (req, res, next) => {
   try {
     const [rows] = await req.app.locals.pool.execute(
       `SELECT s.id, s.full_name, s.avatar_url
@@ -144,12 +158,18 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.delete('/:studentId', async (req, res, next) => {
+router.delete("/:studentId", async (req, res, next) => {
   try {
-    const studentA = req.student.id < req.params.studentId ? req.student.id : req.params.studentId;
-    const studentB = req.student.id < req.params.studentId ? req.params.studentId : req.student.id;
+    const studentA =
+      req.student.id < req.params.studentId
+        ? req.student.id
+        : req.params.studentId;
+    const studentB =
+      req.student.id < req.params.studentId
+        ? req.params.studentId
+        : req.student.id;
     await req.app.locals.pool.execute(
-      'DELETE FROM synq_friendships WHERE student_a=? AND student_b=?',
+      "DELETE FROM synq_friendships WHERE student_a=? AND student_b=?",
       [studentA, studentB],
     );
     res.status(204).send();
