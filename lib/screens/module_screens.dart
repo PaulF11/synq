@@ -5,8 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
 
-import '../models/demo_models.dart';
-import '../models/quiz_content.dart';
+import '../models/app_models.dart';
 import '../state/synq_state.dart';
 import '../theme/synq_theme.dart';
 import '../widgets/synq_shell.dart';
@@ -75,7 +74,7 @@ class _QuizzesScreenState extends State<QuizzesScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<SynqState>();
-    final liveStatus = state.demoMode ? null : _liveDataStatus(context, state);
+    final liveStatus = _liveDataStatus(context, state);
     if (liveStatus != null) return liveStatus;
     final quizzes = state.quizzes.where((quiz) {
       final query = searchQuery.toLowerCase();
@@ -113,7 +112,7 @@ class _QuizzesScreenState extends State<QuizzesScreen> {
           Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.icon(
-              onPressed: state.demoMode ? null : () => _showCreateQuiz(context),
+              onPressed: () => _showCreateQuiz(context),
               icon: const Icon(Icons.add),
               label: const Text('Create quiz'),
             ),
@@ -389,10 +388,15 @@ class _QuizzesScreenState extends State<QuizzesScreen> {
           final options = rawOptions is List
               ? rawOptions.cast<Object>().map((value) => '$value').toList()
               : <String>[];
+          final correctOption = question['correctOption'];
           return _QuizPlayerQuestion(
             id: question['id'] as String,
             prompt: question['prompt'] as String,
             options: options,
+            correctOption: correctOption is int
+                ? correctOption
+                : int.tryParse('$correctOption'),
+            explanation: question['explanation'] as String?,
           );
         }).toList();
         await _showQuizPlayer(
@@ -443,24 +447,8 @@ class _QuizzesScreenState extends State<QuizzesScreen> {
         return;
       }
     }
-    final content = demoQuizContent.firstWhere(
-      (item) => item.title == quiz.title,
-      orElse: () => demoQuizContent.first,
-    );
-    await _showQuizPlayer(
-      quiz,
-      content.questions
-          .map(
-            (question) => _QuizPlayerQuestion(
-              id: 'demo-${content.title}-${content.questions.indexOf(question)}',
-              prompt: question.prompt,
-              options: question.options,
-              correctOption: question.correctOption,
-              explanation: question.explanation,
-            ),
-          )
-          .toList(),
-      liveSubmit: null,
+    messenger.showSnackBar(
+      const SnackBar(content: Text('This quiz is unavailable.')),
     );
   }
 
@@ -1021,7 +1009,7 @@ class _DiscussionsScreenState extends State<DiscussionsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<SynqState>();
-    final liveStatus = state.demoMode ? null : _liveDataStatus(context, state);
+    final liveStatus = _liveDataStatus(context, state);
     if (liveStatus != null) return liveStatus;
     final posts = state.discussions;
     return SingleChildScrollView(
@@ -1091,7 +1079,6 @@ class _DiscussionsScreenState extends State<DiscussionsScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        final demoMode = state.demoMode;
         return AlertDialog(
           title: const Text('Ask a question'),
           content: Form(
@@ -1142,27 +1129,6 @@ class _DiscussionsScreenState extends State<DiscussionsScreen> {
               onPressed: () async {
                 if (!formKey.currentState!.validate()) return;
                 formKey.currentState!.save();
-                if (state.demoMode) {
-                  state.addDiscussion(
-                    DiscussionPost(
-                      title: title,
-                      subject: subject,
-                      author: state.userName,
-                      answers: 0,
-                      age: 'Just now',
-                      body: body,
-                    ),
-                  );
-                  if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Question added locally (demo only).'),
-                      ),
-                    );
-                  }
-                  return;
-                }
                 final messenger = ScaffoldMessenger.of(context);
                 try {
                   await state.api.createDiscussion({
@@ -1182,7 +1148,7 @@ class _DiscussionsScreenState extends State<DiscussionsScreen> {
                   }
                 }
               },
-              child: Text(demoMode ? 'Post locally' : 'Post'),
+              child: const Text('Post'),
             ),
           ],
         );
@@ -1191,14 +1157,7 @@ class _DiscussionsScreenState extends State<DiscussionsScreen> {
   }
 
   Future<void> _openDiscussion(DiscussionPost post) async {
-    if (post.id == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Demo discussions are not connected to the backend.'),
-        ),
-      );
-      return;
-    }
+    if (post.id == null) return;
     final state = context.read<SynqState>();
     final reply = TextEditingController();
     var answers = state.api.getDiscussionAnswers(post.id!);
@@ -1913,7 +1872,7 @@ class _StudyMaterialsScreenState extends State<StudyMaterialsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<SynqState>();
-    final liveStatus = state.demoMode ? null : _liveDataStatus(context, state);
+    final liveStatus = _liveDataStatus(context, state);
     if (liveStatus != null) return liveStatus;
     final query = _query.toLowerCase().trim();
     final materials = state.materials.where((material) {
@@ -1942,7 +1901,7 @@ class _StudyMaterialsScreenState extends State<StudyMaterialsScreen> {
           Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.icon(
-              onPressed: state.demoMode ? null : () => _pickAndUpload(context),
+              onPressed: () => _pickAndUpload(context),
               icon: const Icon(Icons.upload_file),
               label: const Text('Upload material'),
             ),
@@ -2026,9 +1985,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
   void initState() {
     super.initState();
     final state = context.read<SynqState>();
-    friendData = state.demoMode
-        ? Future.value(const <String, dynamic>{})
-        : state.api.getFriends();
+    friendData = state.api.getFriends();
   }
 
   void _reload() {
@@ -2084,7 +2041,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<SynqState>();
     return SingleChildScrollView(
       padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 20 : 36),
       child: Column(
@@ -2110,14 +2066,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
             ),
           ),
           const SizedBox(height: 24),
-          if (state.demoMode)
-            const Center(
-              child: Text(
-                'Friends and requests require a live student account.',
-              ),
-            )
-          else
-            FutureBuilder<Map<String, dynamic>>(
+          FutureBuilder<Map<String, dynamic>>(
               future: friendData,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
@@ -2278,20 +2227,11 @@ class _ProgressScreenState extends State<ProgressScreen> {
   void initState() {
     super.initState();
     final state = context.read<SynqState>();
-    progress = state.demoMode
-        ? Future.value(const <String, dynamic>{})
-        : state.api.getProgress();
+    progress = state.api.getProgress();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (context.watch<SynqState>().demoMode) {
-      return const Center(
-        child: Text(
-          'Progress appears here after completing quizzes with a live account.',
-        ),
-      );
-    }
     return SingleScrollable(
       child: Padding(
         padding: EdgeInsets.all(
@@ -2393,7 +2333,7 @@ class _ProgressCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: 262,
-      height: 120,
+      height: 128,
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(20),
@@ -2438,20 +2378,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   void initState() {
     super.initState();
     final state = context.read<SynqState>();
-    entries = state.demoMode
-        ? Future.value(const <dynamic>[])
-        : state.api.getLeaderboard();
+    entries = state.api.getLeaderboard();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (context.watch<SynqState>().demoMode) {
-      return const Center(
-        child: Text(
-          'The leaderboard uses points earned by students with live accounts.',
-        ),
-      );
-    }
     return SingleChildScrollView(
       padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 20 : 36),
       child: FutureBuilder<List<dynamic>>(
@@ -2600,11 +2531,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _load() async {
     final state = context.read<SynqState>();
     try {
-      if (state.demoMode) {
-        await state.loadDemoProfile();
-      } else {
-        await state.loadProfile();
-      }
+      await state.loadProfile();
     } catch (loadError) {
       error = 'Could not load your profile: $loadError';
     } finally {
@@ -2709,15 +2636,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         clearAvatar: clearAvatar,
       );
       if (mounted) {
-        final demoMode = context.read<SynqState>().demoMode;
         setState(() => editing = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              demoMode
-                  ? 'Profile saved on this device (demo only).'
-                  : 'Profile details and photo saved to the server.',
-            ),
+          const SnackBar(
+            content: Text('Profile details and photo saved to the server.'),
           ),
         );
       }
@@ -2744,10 +2666,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (state.demoMode) ...[
-                  _demoNotice(),
-                  const SizedBox(height: 20),
-                ],
                 _profileHeader(state),
                 const SizedBox(height: 20),
                 if (error != null && !editing) _errorMessage(),
@@ -2761,26 +2679,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
   }
-
-  Widget _demoNotice() => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: SynqTheme.lightIndigo,
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: const Row(
-      children: [
-        Icon(Icons.info_outline, color: SynqTheme.primary, size: 20),
-        SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            'Demo profile changes are saved on this device only and are not sent to the SYNQ server.',
-            style: TextStyle(color: SynqTheme.ink, fontSize: 13),
-          ),
-        ),
-      ],
-    ),
-  );
 
   Widget _profileHeader(SynqState state) => Card(
     child: Padding(
@@ -2934,14 +2832,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ],
               ),
             ),
-            if (!state.demoMode)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text(
-                  'Photos are uploaded securely to the SYNQ backend.',
-                  style: TextStyle(color: SynqTheme.slate, fontSize: 12),
-                ),
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'Photos are uploaded securely to the SYNQ backend.',
+                style: TextStyle(color: SynqTheme.slate, fontSize: 12),
               ),
+            ),
             const SizedBox(height: 20),
             TextFormField(
               controller: fullName,
@@ -3193,11 +3090,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
-          Text(
-            state.demoMode
-                ? 'Password changes require an online student account.'
-                : 'Changing your password signs out other active sessions.',
-            style: const TextStyle(color: SynqTheme.slate, fontSize: 13),
+          const Text(
+            'Changing your password signs out other active sessions.',
+            style: TextStyle(color: SynqTheme.slate, fontSize: 13),
           ),
           const SizedBox(height: 16),
           Wrap(
@@ -3205,7 +3100,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             runSpacing: 8,
             children: [
               OutlinedButton.icon(
-                onPressed: state.demoMode ? null : () => _changePassword(state),
+                onPressed: () => _changePassword(state),
                 icon: const Icon(Icons.lock_outline, size: 18),
                 label: const Text('Change password'),
               ),
@@ -3261,9 +3156,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void initState() {
     super.initState();
     final state = context.read<SynqState>();
-    notifications = state.demoMode
-        ? Future.value(const <dynamic>[])
-        : state.api.getNotifications();
+    notifications = state.api.getNotifications();
   }
 
   @override
@@ -3272,13 +3165,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return FutureBuilder<List<dynamic>>(
       future: notifications,
       builder: (context, snapshot) {
-        if (state.demoMode) {
-          return const Center(
-            child: Text(
-              'Notifications from real student activity appear here after backend setup.',
-            ),
-          );
-        }
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }

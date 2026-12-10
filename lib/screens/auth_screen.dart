@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -84,13 +83,6 @@ class _AuthScreenState extends State<AuthScreen>
                         state.authError!,
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Colors.red),
-                      ),
-                    if (!kReleaseMode)
-                      TextButton(
-                        onPressed: () {
-                          state.signIn();
-                        },
-                        child: const Text('Continue in demo mode'),
                       ),
                   ],
                 ),

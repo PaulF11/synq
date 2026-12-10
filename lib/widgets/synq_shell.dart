@@ -94,7 +94,6 @@ class _TopHeader extends StatelessWidget {
     final isTight = width < 1200;
     final isCompact = width < 1200;
     final state = context.watch<SynqState>();
-    final demoMode = state.demoMode;
     return Container(
       height: isMobile ? 64 : 108,
       padding: EdgeInsets.fromLTRB(
@@ -138,17 +137,6 @@ class _TopHeader extends StatelessWidget {
             ),
           ),
           if (!isTight) ...[
-            if (demoMode) ...[
-              const Text(
-                'DEMO DATA',
-                style: TextStyle(
-                  color: SynqTheme.slate,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: 12),
-            ],
             if (!isCompact) ...[
               SizedBox(
                 width: 278,
@@ -202,18 +190,6 @@ class _TopHeader extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (demoMode)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 4),
-                    child: Text(
-                      'DEMO',
-                      style: TextStyle(
-                        color: SynqTheme.slate,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
                 CircleAvatar(
                   radius: 16,
                   backgroundColor: SynqTheme.lightIndigo,

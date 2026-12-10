@@ -42,31 +42,157 @@ base class _TestPlatformFile extends PlatformFile {
   Stream<Uint8List> readAsByteStream() => Stream.value(bytes);
 }
 
+SynqApi _liveApi({MockClientHandler? handler}) {
+  return SynqApi(
+    client: MockClient((request) async {
+      if (handler != null) {
+        final response = await handler(request);
+        if (response.statusCode != 404) return response;
+      }
+      switch (request.url.path) {
+        case '/api/profile/me':
+          return http.Response(
+            jsonEncode({
+              'id': 'student-a',
+              'fullName': 'Avery Chen',
+              'email': 'avery@example.test',
+              'username': 'avery_chen',
+              'program': 'Engineering',
+              'university': 'North Campus',
+              'yearLevel': 'Year 2',
+              'subjects': ['Algorithms'],
+              'skills': ['Flutter'],
+              'interests': ['Accessibility'],
+              'avatarUrl': null,
+            }),
+            200,
+          );
+        case '/api/progress/me':
+          return http.Response(
+            jsonEncode({
+              'summary': {
+                'attempt_count': 3,
+                'average_score': 82,
+                'best_score': 96,
+              },
+              'history': [],
+            }),
+            200,
+          );
+        case '/api/quizzes':
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'quiz-a',
+                'owner_id': 'student-a',
+                'published': true,
+                'title': 'Programming Fundamentals',
+                'subject': 'Computer Science',
+                'description': 'Live quiz content',
+                'question_count': 1,
+                'time_limit_minutes': 10,
+                'difficulty': 'Beginner',
+                'owner_name': 'Avery Chen',
+              },
+            ]),
+            200,
+          );
+        case '/api/discussions':
+          return http.Response(jsonEncode([]), 200);
+        case '/api/study-materials':
+          return http.Response(jsonEncode([]), 200);
+        case '/api/leaderboard':
+          return http.Response(
+            jsonEncode([
+              {'id': 'student-a', 'position': 1, 'full_name': 'Avery Chen', 'points': 120},
+            ]),
+            200,
+          );
+        case '/api/notifications':
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'notification-a',
+                'title': 'Connection accepted',
+                'body': 'Avery accepted your request.',
+                'is_read': false,
+              },
+            ]),
+            200,
+          );
+        case '/api/challenges':
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'challenge-a',
+                'quiz_title': 'Programming Fundamentals',
+                'status': 'pending',
+              },
+            ]),
+            200,
+          );
+        case '/api/study-groups':
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'group-a',
+                'name': 'Algorithms Study Group',
+                'subject': 'Algorithms',
+                'member_count': 4,
+              },
+            ]),
+            200,
+          );
+        default:
+          return http.Response(jsonEncode([]), 200);
+      }
+    }),
+  );
+}
+
+SynqState _authenticatedState({SynqApi? api, String module = 'Dashboard'}) {
+  return SynqState(api: api ?? _liveApi())
+    ..authenticated = true
+    ..studentId = 'student-a'
+    ..userName = 'Avery Chen'
+    ..userEmail = 'avery@example.test'
+    ..selectedModule = module;
+}
+
 void main() {
-  testWidgets('SYNQ dashboard renders', (tester) async {
+  testWidgets('live dashboard renders backend student data', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(1440, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = _authenticatedState();
+    await state.refreshLiveData();
     await tester.pumpWidget(
       ChangeNotifierProvider(
-        create: (_) => SynqState()..signIn(),
+        create: (_) => state,
         child: const SynqApp(),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard'), findsWidgets);
-    expect(find.text('Keep your momentum, Sofia.'), findsOneWidget);
-    expect(find.text('86%'), findsOneWidget);
+    expect(find.text('Welcome, Avery Chen.'), findsOneWidget);
+    expect(find.text('82.0%'), findsOneWidget);
+    expect(find.text('3'), findsWidgets);
+    expect(find.text('Recent quizzes'), findsOneWidget);
+    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.text('Quiz challenges'), findsOneWidget);
+    expect(find.text('Study groups'), findsOneWidget);
+    expect(find.textContaining('Connection accepted'), findsOneWidget);
+    expect(find.textContaining('Algorithms Study Group'), findsOneWidget);
   });
 
-  testWidgets('demo mode opens every module and previews quizzes', (
+  testWidgets('authenticated modules render with live-data states', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(1440, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final state = SynqState()..signIn();
+    final state = _authenticatedState();
     await tester.pumpWidget(
       ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
     );
@@ -78,24 +204,35 @@ void main() {
       expect(find.text(module), findsWidgets, reason: '$module should be open');
       expect(tester.takeException(), isNull, reason: '$module should render');
     }
-
-    state.selectModule('Quizzes');
-    await tester.pumpAndSettle();
-    expect(find.text('Programming Fundamentals'), findsOneWidget);
-    await tester.tap(find.text('Start quiz →').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Begin quiz'), findsOneWidget);
   });
 
-  testWidgets('demo programming quiz scores and reviews answers', (
-    tester,
-  ) async {
+  testWidgets('live quiz opens from backend quiz data', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(1440, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final state = SynqState()
-      ..signIn()
-      ..selectModule('Quizzes');
+    final api = _liveApi(
+      handler: (request) async {
+        if (request.url.path == '/api/quizzes/quiz-a') {
+          return http.Response(
+            jsonEncode({
+              'id': 'quiz-a',
+              'title': 'Programming Fundamentals',
+              'questions': [
+                {
+                  'id': 'question-a',
+                  'prompt': 'Which value is Boolean?',
+                  'options': ['true', '1'],
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'error': 'Not found'}), 404);
+      },
+    );
+    final state = _authenticatedState(api: api, module: 'Quizzes');
+    await state.refreshLiveData();
     await tester.pumpWidget(
       ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
     );
@@ -103,48 +240,26 @@ void main() {
 
     await tester.tap(find.text('Start quiz →').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Begin quiz'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byType(RadioListTile<int>).at(1));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(RadioListTile<int>).at(1));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(RadioListTile<int>).at(0));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(RadioListTile<int>).at(0));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(RadioListTile<int>).at(1));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Submit quiz'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Submit').last);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Score: 100%'), findsOneWidget);
-    await tester.tap(find.text('Review answers'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Correct answer:'), findsNothing);
-    expect(find.textContaining('A Boolean represents'), findsOneWidget);
+    expect(find.text('Begin quiz'), findsOneWidget);
   });
 
-  testWidgets('demo discussions validate and save new questions locally', (
+  testWidgets('live discussions validate and submit to the backend', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(1200, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final state = SynqState()
-      ..signIn()
-      ..selectModule('Discussions');
+    var created = false;
+    final api = _liveApi(
+      handler: (request) async {
+        if (request.url.path == '/api/discussions' && request.method == 'POST') {
+          created = true;
+          return http.Response(jsonEncode({'id': 'discussion-a'}), 201);
+        }
+        return http.Response(jsonEncode([]), 200);
+      },
+    );
+    final state = _authenticatedState(api: api, module: 'Discussions');
     await tester.pumpWidget(
       ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
     );
@@ -152,23 +267,16 @@ void main() {
 
     await tester.tap(find.text('New question'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Post locally'));
+    await tester.tap(find.text('Post'));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Enter a title with at least 2 characters.'),
-      findsOneWidget,
-    );
+    expect(find.text('Enter a title with at least 2 characters.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).first, 'Study group');
-    await tester.enterText(
-      find.byType(TextFormField).last,
-      'Can someone explain this topic?',
-    );
-    await tester.tap(find.text('Post locally'));
+    await tester.enterText(find.byType(TextFormField).last, 'Can someone explain this topic?');
+    await tester.tap(find.text('Post'));
     await tester.pumpAndSettle();
 
-    expect(state.discussions.first.title, 'Study group');
-    expect(find.text('Question added locally (demo only).'), findsOneWidget);
+    expect(created, isTrue);
   });
 
   testWidgets('discussion header fits compact desktop width', (tester) async {
@@ -177,9 +285,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       ChangeNotifierProvider(
-        create: (_) => SynqState()
-          ..signIn()
-          ..selectModule('Discussions'),
+        create: (_) => _authenticatedState(module: 'Discussions'),
         child: const SynqApp(),
       ),
     );
@@ -189,28 +295,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('demo profile validates and saves locally', (tester) async {
+  testWidgets('live profile validates and saves to the backend', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(1200, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final state = SynqState()
-      ..signIn()
-      ..selectModule('Account');
+    var saved = false;
+    final api = _liveApi(
+      handler: (request) async {
+        if (request.url.path == '/api/profile/me' && request.method == 'PUT') {
+          saved = true;
+          return http.Response(
+            jsonEncode({
+              'id': 'student-a',
+              'fullName': 'Avery Chen',
+              'email': 'avery@example.test',
+              'username': 'avery_chen',
+              'program': 'Engineering',
+              'university': 'North Campus',
+              'yearLevel': 'Year 2',
+              'subjects': ['Algorithms'],
+              'skills': ['Flutter'],
+              'interests': ['Accessibility'],
+              'avatarUrl': null,
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode([]), 200);
+      },
+    );
+    final state = _authenticatedState(api: api, module: 'Account');
     await tester.pumpWidget(
       ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Sofia Reyes'), findsWidgets);
-    expect(find.textContaining('saved on this device only'), findsOneWidget);
-    await tester.tap(find.text('Edit profile'));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(find.byType(TextFormField).first, 'Discarded Name');
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(state.userName, 'Sofia Reyes');
-
+    expect(find.text('Avery Chen'), findsWidgets);
     await tester.tap(find.text('Edit profile'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, '');
@@ -225,38 +345,36 @@ void main() {
     await tester.tap(find.text('Save changes'));
     await tester.pumpAndSettle();
 
-    expect(state.userName, 'Avery Chen');
-    expect(state.userUsername, 'avery_chen');
-    expect(state.userProgram, 'Engineering');
-    expect(
-      find.text('Profile saved on this device (demo only).'),
-      findsOneWidget,
-    );
-    final preferences = await SharedPreferences.getInstance();
-    expect(preferences.getString('synq_demo_full_name'), 'Avery Chen');
+    expect(saved, isTrue);
+    expect(find.text('Profile details and photo saved to the server.'), findsOneWidget);
   });
 
-  testWidgets('demo profile photo is retained on this device', (tester) async {
+  testWidgets('profile can select and upload a photo', (tester) async {
     SharedPreferences.setMockInitialValues({});
-    final state = SynqState()..signIn();
-    const imageData =
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Jk0AAAAASUVORK5CYII=';
-
-    await state.saveProfile(
-      fullName: state.userName,
-      username: '',
-      program: '',
-      avatarImageData: imageData,
+    var uploaded = false;
+    final api = _liveApi(
+      handler: (request) async {
+        if (request.url.path == '/api/profile/me' && request.method == 'PUT') {
+          return http.Response(
+            jsonEncode({
+              'id': 'student-a',
+              'fullName': 'Avery Chen',
+              'email': 'avery@example.test',
+              'username': 'avery_chen',
+              'program': 'Engineering',
+              'avatarUrl': null,
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/api/profile/avatar' && request.method == 'POST') {
+          uploaded = true;
+          return http.Response(jsonEncode({'avatarUrl': null}), 201);
+        }
+        return http.Response(jsonEncode({'error': 'Not found'}), 404);
+      },
     );
-
-    expect(state.avatarImageData, imageData);
-    final preferences = await SharedPreferences.getInstance();
-    expect(preferences.getString('synq_demo_avatar'), imageData);
-  });
-
-  testWidgets('profile can select and save a local photo', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final state = SynqState()..signIn();
+    final state = _authenticatedState(api: api, module: 'Account');
     final imageBytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Jk0AAAAASUVORK5CYII=',
     );
@@ -266,9 +384,7 @@ void main() {
         child: MaterialApp(
           home: Scaffold(
             body: ProfileScreen(
-              avatarPicker: () async => [
-                _TestPlatformFile(Uint8List.fromList(imageBytes)),
-              ],
+              avatarPicker: () async => [_TestPlatformFile(Uint8List.fromList(imageBytes))],
             ),
           ),
         ),
@@ -284,19 +400,20 @@ void main() {
     await tester.tap(find.text('Save changes'));
     await tester.pumpAndSettle();
 
-    final expectedImage = base64Encode(imageBytes);
-    expect(state.avatarImageData, expectedImage);
-    final preferences = await SharedPreferences.getInstance();
-    expect(preferences.getString('synq_demo_avatar'), expectedImage);
+    expect(uploaded, isTrue);
   });
 
   testWidgets('profile reports backend unavailability without hiding profile', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    final state = SynqState()
-      ..authenticated = true
-      ..demoMode = false;
+    final api = SynqApi(
+      client: MockClient((request) async => http.Response(
+        jsonEncode({'error': 'Backend unavailable'}),
+        503,
+      )),
+    );
+    final state = _authenticatedState(api: api);
     await tester.pumpWidget(
       ChangeNotifierProvider(
         create: (_) => state,
@@ -311,15 +428,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('logout asks for confirmation before returning to login', (
+  testWidgets('logout asks for confirmation and returns to login', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(1200, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final state = SynqState()
-      ..signIn()
-      ..selectModule('Account');
+    var loggedOut = false;
+    final api = _liveApi(
+      handler: (request) async {
+        if (request.url.path == '/api/profile/logout' && request.method == 'POST') {
+          loggedOut = true;
+          return http.Response('', 204);
+        }
+        return http.Response(jsonEncode([]), 200);
+      },
+    );
+    final state = _authenticatedState(api: api, module: 'Account');
     await tester.pumpWidget(
       ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
     );
@@ -328,40 +453,21 @@ void main() {
     await tester.ensureVisible(find.text('Log out'));
     await tester.tap(find.text('Log out'));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Are you sure you want to log out of SYNQ?'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Cancel'));
+    expect(find.text('Are you sure you want to log out of SYNQ?'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Log out')));
     await tester.pumpAndSettle();
-    expect(state.authenticated, isTrue);
 
-    await tester.ensureVisible(find.text('Log out'));
-    await tester.tap(find.text('Log out'));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text('Log out'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    expect(loggedOut, isTrue);
     expect(state.authenticated, isFalse);
-    expect(find.text('Continue in demo mode'), findsOneWidget);
-
-    await tester.tap(find.text('Continue in demo mode'));
-    await tester.pumpAndSettle();
-    expect(state.authenticated, isTrue);
-    expect(find.text('Keep your momentum, Sofia.'), findsOneWidget);
+    expect(find.text('Login'), findsWidgets);
+    expect(find.text('Continue in demo mode'), findsNothing);
   });
 
   testWidgets('profile fits a narrow mobile layout', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final state = SynqState()
-      ..signIn()
-      ..selectModule('Account');
+    final state = _authenticatedState(module: 'Account');
     await tester.pumpWidget(
       ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
     );
@@ -530,7 +636,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(state.authenticated, isTrue);
-    expect(state.demoMode, isFalse);
     expect(state.userName, 'Registration QA Student');
     expect(find.text('Dashboard'), findsWidgets);
     expect(

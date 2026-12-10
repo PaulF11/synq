@@ -12,8 +12,8 @@ class QuizQuestionContent {
   final String explanation;
 }
 
-class DemoQuizContent {
-  const DemoQuizContent({
+class StarterQuizContent {
+  const StarterQuizContent({
     required this.title,
     required this.subject,
     required this.description,
@@ -30,8 +30,8 @@ class DemoQuizContent {
   final List<QuizQuestionContent> questions;
 }
 
-const demoQuizContent = <DemoQuizContent>[
-  DemoQuizContent(
+const starterQuizContent = <StarterQuizContent>[
+  StarterQuizContent(
     title: 'Programming Fundamentals',
     subject: 'Programming',
     description:
@@ -85,7 +85,7 @@ const demoQuizContent = <DemoQuizContent>[
       ),
     ],
   ),
-  DemoQuizContent(
+  StarterQuizContent(
     title: 'Object-Oriented Programming',
     subject: 'Programming',
     description:
@@ -143,7 +143,7 @@ const demoQuizContent = <DemoQuizContent>[
       ),
     ],
   ),
-  DemoQuizContent(
+  StarterQuizContent(
     title: 'Database Management Systems',
     subject: 'Databases',
     description:
@@ -200,7 +200,7 @@ const demoQuizContent = <DemoQuizContent>[
       ),
     ],
   ),
-  DemoQuizContent(
+  StarterQuizContent(
     title: 'SQL Fundamentals',
     subject: 'Databases',
     description:
@@ -241,7 +241,7 @@ const demoQuizContent = <DemoQuizContent>[
       ),
     ],
   ),
-  DemoQuizContent(
+  StarterQuizContent(
     title: 'Computer Networking',
     subject: 'Networking',
     description:
@@ -284,7 +284,7 @@ const demoQuizContent = <DemoQuizContent>[
       ),
     ],
   ),
-  DemoQuizContent(
+  StarterQuizContent(
     title: 'Web Development',
     subject: 'Web Development',
     description:
@@ -331,7 +331,7 @@ const demoQuizContent = <DemoQuizContent>[
       ),
     ],
   ),
-  DemoQuizContent(
+  StarterQuizContent(
     title: 'HTML, CSS, and JavaScript',
     subject: 'Web Development',
     description:
@@ -372,7 +372,7 @@ const demoQuizContent = <DemoQuizContent>[
       ),
     ],
   ),
-  DemoQuizContent(
+  StarterQuizContent(
     title: 'Computer Systems and Architecture',
     subject: 'Computer Systems',
     description:
@@ -424,7 +424,7 @@ const demoQuizContent = <DemoQuizContent>[
       ),
     ],
   ),
-  DemoQuizContent(
+  StarterQuizContent(
     title: 'Data Structures and Algorithms',
     subject: 'Computer Science',
     description: 'Stacks, queues, trees, graphs, searching, and complexity.',
@@ -464,7 +464,7 @@ const demoQuizContent = <DemoQuizContent>[
       ),
     ],
   ),
-  DemoQuizContent(
+  StarterQuizContent(
     title: 'Software Engineering',
     subject: 'Software Engineering',
     description:
