@@ -1,5 +1,6 @@
 const fs = require('fs');
 const tls = require('tls');
+const crypto = require('crypto');
 const mysql = require('mysql2/promise');
 
 function createSslConfig() {
@@ -53,7 +54,12 @@ function getTlsDiagnostics() {
     caFilePresent: false,
     caFileReadable: false,
     caPemParseable: false,
+    caFingerprint256: null,
+    caSubject: null,
+    caIssuer: null,
     rejectUnauthorized: true,
+    nodeVersion: process.version,
+    opensslVersion: process.versions.openssl,
   };
   if (!caPath) return diagnostics;
 
@@ -65,6 +71,10 @@ function getTlsDiagnostics() {
     const ca = fs.readFileSync(caPath);
     tls.createSecureContext({ ca });
     diagnostics.caPemParseable = true;
+    diagnostics.caFingerprint256 = crypto.createHash('sha256').update(ca).digest('hex');
+    const certificate = new crypto.X509Certificate(ca);
+    diagnostics.caSubject = certificate.subject;
+    diagnostics.caIssuer = certificate.issuer;
   } catch (_error) {
     // Health diagnostics intentionally distinguish file/PEM failures by booleans.
   }
