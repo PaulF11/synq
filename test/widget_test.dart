@@ -477,6 +477,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('bottom navigation fits a 320px viewport', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = _authenticatedState();
+    await tester.pumpWidget(
+      ChangeNotifierProvider(create: (_) => state, child: const SynqApp()),
+    );
+    await tester.pumpAndSettle();
+
+    final collaborationLabel = tester.getRect(find.text('Collab'));
+    expect(collaborationLabel.right, lessThanOrEqualTo(320));
+    expect(find.text('Discuss'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('collaboration search opens a profile and sends a request', (
     tester,
   ) async {

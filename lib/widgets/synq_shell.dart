@@ -462,53 +462,69 @@ class _MobileBottomNav extends StatelessWidget {
         color: Colors.white,
         border: Border(top: BorderSide(color: SynqTheme.border)),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          for (final item in items)
-            InkWell(
-              onTap: () => context.read<SynqState>().selectModule(item.$1),
-              child: SizedBox(
-                width: 72,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      height: 30,
-                      width: 48,
-                      decoration: BoxDecoration(
-                        color: selected == item.$1
-                            ? SynqTheme.lightIndigo
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        item.$2,
-                        size: 22,
-                        color: selected == item.$1
-                            ? SynqTheme.primary
-                            : SynqTheme.slate,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 360;
+          return Row(
+            children: [
+              for (final item in items)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: selected == item.$1,
+                    label: item.$1,
+                    child: InkWell(
+                      onTap: () =>
+                          context.read<SynqState>().selectModule(item.$1),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            height: 30,
+                            width: 48,
+                            decoration: BoxDecoration(
+                              color: selected == item.$1
+                                  ? SynqTheme.lightIndigo
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              item.$2,
+                              size: 22,
+                              color: selected == item.$1
+                                  ? SynqTheme.primary
+                                  : SynqTheme.slate,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            switch (item.$1) {
+                              'Study materials' => 'Library',
+                              'Discussions' when compact => 'Discuss',
+                              'Collaboration' when compact => 'Collab',
+                              _ => item.$1,
+                            },
+                            maxLines: 1,
+                            overflow: TextOverflow.clip,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: selected == item.$1
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: selected == item.$1
+                                  ? SynqTheme.primary
+                                  : SynqTheme.slate,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      item.$1 == 'Study materials' ? 'Library' : item.$1,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: selected == item.$1
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: selected == item.$1
-                            ? SynqTheme.primary
-                            : SynqTheme.slate,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
